@@ -1,6 +1,33 @@
 <!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>پیگیری سفارش | چوقامدرن</title>
-<style>body{margin:0;background:#090a0d;color:#fff;font:16px/2 Tahoma,Arial}.wrap{max-width:620px;margin:8vh auto;padding:24px}.card{background:#17191e;border:1px solid #383a40;border-radius:22px;padding:24px}h1{color:#e6c46c}.row{display:flex;gap:8px}input,button{font:inherit;border-radius:10px;padding:12px;border:1px solid #555;background:#0d0f13;color:white}input{flex:1;min-width:0}button{background:#e6c46c;color:#17130a;font-weight:bold;cursor:pointer}.step{padding:12px;border-right:3px solid #555;margin:8px 0;background:#202229;border-radius:8px}.step.active{border-color:#e6c46c;color:#f4dc9b}.muted{color:#aaa;font-size:13px}.error{color:#ff8e98}</style></head>
+<style>body{margin:0;background:#090a0d;color:#fff;font:16px/2 Tahoma,Arial}.wrap{max-width:620px;margin:8vh auto;padding:24px}.card{background:#17191e;border:1px solid #383a40;border-radius:22px;padding:24px}h1{color:#e6c46c}.row{display:flex;gap:8px}input,button{font:inherit;border-radius:10px;padding:12px;border:1px solid #555;background:#0d0f13;color:white}input{flex:1;min-width:0}button{background:#e6c46c;color:#17130a;font-weight:bold;cursor:pointer}.step{padding:12px;border-right:3px solid #555;margin:8px 0;background:#202229;border-radius:8px}.step.active{border-color:#e6c46c;color:#f4dc9b}.muted{color:#aaa;font-size:13px}.error{color:#ff8e98}
+
+/* ===== Unified black & gold tracking form controls ===== */
+:root { color-scheme: dark; }
+input, select, textarea { color-scheme: dark; accent-color: #d9b653; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select, textarea {
+  background-color: #0b0c10;
+  color: #f5e9c8;
+  border: 1px solid rgba(227,196,107,.38);
+}
+input::placeholder, textarea::placeholder { color: rgba(245,233,200,.43); opacity: 1; }
+select {
+  appearance: none; -webkit-appearance: none; padding-inline-end: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23d9b653' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: left 13px center; background-size: 15px;
+}
+select option { background: #17140f; color: #f5e9c8; }
+input[type="number"] { color-scheme: dark; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { opacity: 1; filter: sepia(.9) saturate(1.8) hue-rotate(5deg); }
+input:focus, select:focus, textarea:focus {
+  border-color: #d9b653 !important; outline: none;
+  box-shadow: 0 0 0 3px rgba(217,182,83,.14) !important;
+}
+button:focus-visible, a:focus-visible { outline: 2px solid rgba(217,182,83,.82); outline-offset: 3px; }
+
+</style></head>
 <body><main class="wrap"><div class="card"><h1>پیگیری سفارش چوقامدرن</h1><p class="muted">کد پیگیری درج‌شده پس از ثبت سفارش را وارد کنید.</p><form id="form" class="row"><input id="code" placeholder="CHQ-XXXXXXXXXXXXXXXXXXXXXXXX" autocomplete="off" required><button>پیگیری</button></form><div id="result"></div><p><a href="/" style="color:#e6c46c">بازگشت به فروشگاه</a></p></div></main>
 <script>
 const labels=[["awaiting_payment_info","در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول"],["awaiting_payment","اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم"],["printing","در حال چاپ طرح روی تی‌شرت انتخابی"],["shipped","در حال ارسال"],["delivered","تحویل داده شده"],["cancelled","سفارش لغو شده"]];
