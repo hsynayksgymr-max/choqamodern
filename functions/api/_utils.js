@@ -32,7 +32,7 @@ async function createAdminSession(db){
 }
 function getAdminCookieToken(request){
  const cookies=request.headers.get("Cookie")||"";
- return (cookies.match(/(?:^|;\\s*)cm_admin_session=([^;]+)/)||[])[1]||"";
+ return (cookies.match(/(?:^|;\s*)cm_admin_session=([^;]+)/)||[])[1]||"";
 }
 async function verifyAdminSession(request,db){
  try{
