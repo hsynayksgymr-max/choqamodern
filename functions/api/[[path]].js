@@ -77,7 +77,7 @@ async function publicApi(path,req,env){
    for(const asset of assets)await saveAssetChunks(env.DB,id,{type:String(asset.key).startsWith("sticker_")?"sticker":"shirt_final_view",key:asset.key,file:asset.file});
    for(const a of meta)await env.DB.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,source_url,metadata_json) VALUES(?,?,?,?,?)").bind(id,"sticker_metadata",a.name||"برچسب",a.sourceUrl||null,JSON.stringify({side:a.side,x:a.x,y:a.y,w:a.w,h:a.h,baseArea:a.baseArea,rotation:a.rotation})).run();
    await env.DB.prepare("INSERT INTO order_status_history(order_id,status,note) VALUES(?,?,?)").bind(id,"awaiting_payment_info","سفارش ثبت شد").run();
-   if(coupon){const ph=await hash(String(c.phone).replace(/\\D/g,""));await env.DB.batch([env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE code=?").bind(coupon),env.DB.prepare("INSERT INTO coupon_uses(code,order_id,phone_hash) VALUES(?,?,?)").bind(coupon,id,ph)])}
+   if(coupon){const ph=await hash(String(c.phone).replace(/\D/g,""));await env.DB.batch([env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE code=?").bind(coupon),env.DB.prepare("INSERT INTO coupon_uses(code,order_id,phone_hash) VALUES(?,?,?)").bind(coupon,id,ph)])}
   }catch(e){try{await env.DB.prepare("DELETE FROM order_asset_chunks WHERE asset_id IN (SELECT id FROM order_assets WHERE order_id=?)").bind(id).run();await env.DB.prepare("DELETE FROM order_assets WHERE order_id=?").bind(id).run();await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run()}catch{}throw e}
   return json({ok:true,id,trackingCode:tracking,total,status:"awaiting_payment_info"},201)
  }
