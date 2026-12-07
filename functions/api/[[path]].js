@@ -92,8 +92,25 @@ async function publicApi(path,req,env){
  if(path==="storefront"&&req.method==="GET"){const [maintenance,pricing,profile]=await Promise.all([setting(env.DB,"maintenance",{enabled:false}),setting(env.DB,"pricing",{}),setting(env.DB,"store_profile",{})]);return json({maintenance,pricing,profile:{title:profile.title||"چوقامدرن",bank_instructions:profile.bank_instructions||""}})}
  if(path==="presence"&&req.method==="GET"){const now=Math.floor(Date.now()/1000);await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
  if(path==="presence"&&req.method==="POST"){if(!sameOriginWriteRequest(req))return fail("درخواست آمار بازدید از مبدأ نامعتبر رد شد.",403);const b=await req.json();const id=String(b.visitorId||"");if(!/^[a-f0-9-]{24,64}$/i.test(id))return fail("شناسه بازدید معتبر نیست");const now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO presence(visitor_id,last_seen) VALUES(?,?) ON CONFLICT(visitor_id) DO UPDATE SET last_seen=excluded.last_seen").bind(id,now).run();await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
- if(path==="track"&&req.method==="GET"){const code=new URL(req.url).searchParams.get("code")?.trim().toUpperCase();if(!code)return fail("کد پیگیری را وارد کنید");const o=await env.DB.prepare("SELECT id,tracking_code,customer_name,quantity,total_price,status,payment_deadline,cancellation_reason,created_at,updated_at FROM orders WHERE tracking_code=?").bind(code).first();if(!o)return fail("سفارشی با این کد پیدا نشد",404);const h=await env.DB.prepare("SELECT status,note,changed_at FROM order_status_history WHERE order_id=? ORDER BY changed_at").bind(o.id).all();const messages={awaiting_payment_info:"در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول",awaiting_payment:"اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم",printing:"در حال چاپ طرح روی تی‌شرت انتخابی",shipped:"در حال ارسال",delivered:"تحویل داده شده",cancelled:o.cancellation_reason||"سفارش لغو شده است"};return json({trackingCode:o.tracking_code,quantity:o.quantity,total:o.total_price,status:o.status,statusText:messages[o.status]||"در حال بررسی",paymentDeadline:o.payment_deadline,cancellationReason:o.cancellation_reason,createdAt:o.created_at,updatedAt:o.updated_at,history:h.results||[]})}
- if(path==="coupons/validate"&&req.method==="POST"){if(!sameOriginWriteRequest(req))return fail("درخواست کد تخفیف از مبدأ نامعتبر رد شد.",403);const b=await req.json();const code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!c)return fail("کد تخفیف معتبر یا فعال نیست");const now=new Date().toISOString();if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);return json({valid:true,code,discount:Math.min(amount,discount)})}
+ if(path==="track"&&req.method==="GET"){const code=new URL(req.url).searchParams.get("code")?.trim().toUpperCase();if(!code)return fail("کد پیگیری را وارد کنید");const o=await env.DB.prepare("SELECT id,tracking_code,customer_name,quantity,total_price,status,payment_deadline,cancellation_reason,created_at,updated_at FROM orders WHERE tracking_code=?").bind(code).first();if(!o)return fail("سفارشی با این کد پیدا نشد",404);const h=await env.DB.prepare("SELECT status,changed_at FROM order_status_history WHERE order_id=? ORDER BY changed_at").bind(o.id).all();const messages={awaiting_payment_info:"در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول",awaiting_payment:"اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم",printing:"در حال چاپ طرح روی تی‌شرت انتخابی",shipped:"در حال ارسال",delivered:"تحویل داده شده",cancelled:o.cancellation_reason||"سفارش لغو شده است"};return json({trackingCode:o.tracking_code,quantity:o.quantity,total:o.total_price,status:o.status,statusText:messages[o.status]||"در حال بررسی",paymentDeadline:o.payment_deadline,cancellationReason:o.cancellation_reason,createdAt:o.created_at,updatedAt:o.updated_at,history:h.results||[]})}
+ if(path==="coupons/validate"&&req.method==="POST"){
+  if(!sameOriginWriteRequest(req))return fail("درخواست کد تخفیف از مبدأ نامعتبر رد شد.",403);
+  const b=await req.json(),code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));
+  const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();
+  if(!c)return fail("کد تخفیف معتبر یا فعال نیست");
+  const now=new Date().toISOString();
+  if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");
+  if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");
+  if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");
+  const phone=String(b.phone||"").replace(/\D/g,"");
+  if(phone.length>=10){
+   const phoneHash=await hash(phone),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,phoneHash).first();
+   if(Number(uses?.n||0)>=Number(c.per_customer_limit||1))return fail("سقف استفاده این کد برای این شماره تکمیل شده است");
+  }
+  let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;
+  if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);
+  return json({valid:true,code,discount:Math.min(amount,discount)})
+ }
  if(path==="image-proxy"&&req.method==="GET"){
   let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}
   if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return fail("میزبان تصویر مجاز نیست",403);
@@ -169,11 +186,56 @@ async function adminApi(path,req,env){
  if(path[0]==="settings"&&m==="PUT"){const b=await req.json();if(b.pricing)await saveSetting(env.DB,"pricing",b.pricing);if(b.maintenance)await saveSetting(env.DB,"maintenance",b.maintenance);if(b.profile)await saveSetting(env.DB,"store_profile",b.profile);await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("cloudflare-access","settings_update",JSON.stringify(Object.keys(b))).run();return json({ok:true})}
  if(path[0]==="maintenance"&&m==="POST"){const b=await req.json();await saveSetting(env.DB,"maintenance",{enabled:!!b.enabled,message:String(b.message||"فروشگاه موقتاً در حال به‌روزرسانی است.")});return json({ok:true})}
  if(path[0]==="coupons"&&m==="GET"){const r=await env.DB.prepare("SELECT * FROM coupons ORDER BY created_at DESC").all();return json({coupons:r.results||[]})}
- if(path[0]==="coupons"&&m==="POST"){const b=await req.json(),code=String(b.code||"").trim().toUpperCase();if(!/^[A-Z0-9_-]{3,32}$/.test(code)||!["percent","fixed"].includes(b.discountType)||Number(b.discountValue)<=0)return fail("کد یا مقدار تخفیف معتبر نیست");await env.DB.prepare("INSERT INTO coupons(code,discount_type,discount_value,min_order,max_discount,max_uses,per_customer_limit,starts_at,expires_at,active) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(code,b.discountType,Number(b.discountValue),Math.max(0,Number(b.minOrder)||0),b.maxDiscount?Number(b.maxDiscount):null,b.maxUses?Number(b.maxUses):null,Math.max(1,Number(b.perCustomerLimit)||1),b.startsAt||null,b.expiresAt||null,b.active===false?0:1).run();return json({ok:true},201)}
- if(path[0]==="coupons"&&path[1]&&m==="DELETE"){await env.DB.prepare("UPDATE coupons SET active=0 WHERE code=?").bind(path[1].toUpperCase()).run();return json({ok:true})}
+ if(path[0]==="coupons"&&m==="POST"){
+  const b=await req.json(),code=String(b.code||"").trim().toUpperCase();
+  const value=Number(b.discountValue),minOrder=b.minOrder===""||b.minOrder==null?0:Number(b.minOrder);
+  const maxDiscount=b.maxDiscount===""||b.maxDiscount==null?null:Number(b.maxDiscount);
+  const maxUses=b.maxUses===""||b.maxUses==null?null:Number(b.maxUses);
+  const perCustomer=b.perCustomerLimit===""||b.perCustomerLimit==null?1:Number(b.perCustomerLimit);
+  const startsAt=b.startsAt||null,expiresAt=b.expiresAt||null;
+  if(!/^[A-Z0-9_-]{3,32}$/.test(code))return fail("کد باید ۳ تا ۳۲ نویسه و فقط شامل حروف انگلیسی، عدد، خط تیره یا زیرخط باشد");
+  if(!["percent","fixed"].includes(b.discountType)||!Number.isSafeInteger(value)||value<=0||(b.discountType==="percent"&&value>100))return fail("مقدار تخفیف معتبر نیست؛ درصد باید بین ۱ تا ۱۰۰ و مبلغ باید عدد صحیح مثبت باشد");
+  if(!Number.isSafeInteger(minOrder)||minOrder<0)return fail("حداقل مبلغ سفارش باید عدد صحیح و غیرمنفی باشد");
+  if(maxDiscount!==null&&(!Number.isSafeInteger(maxDiscount)||maxDiscount<=0))return fail("سقف مبلغ تخفیف باید خالی یا عدد صحیح مثبت باشد");
+  if(maxUses!==null&&(!Number.isSafeInteger(maxUses)||maxUses<1))return fail("حداکثر تعداد استفاده باید خالی یا عدد صحیح مثبت باشد");
+  if(!Number.isSafeInteger(perCustomer)||perCustomer<1)return fail("سقف استفاده برای هر مشتری باید عدد صحیح حداقل ۱ باشد");
+  if((startsAt&&!Number.isFinite(Date.parse(startsAt)))||(expiresAt&&!Number.isFinite(Date.parse(expiresAt))))return fail("تاریخ شروع یا انقضا معتبر نیست");
+  if(startsAt&&expiresAt&&Date.parse(startsAt)>Date.parse(expiresAt))return fail("تاریخ انقضا نمی‌تواند قبل از تاریخ شروع باشد");
+  const existing=await env.DB.prepare("SELECT code FROM coupons WHERE code=?").bind(code).first();
+  if(existing)return fail("این کد تخفیف قبلاً ساخته شده است",409);
+  try{
+   await env.DB.prepare("INSERT INTO coupons(code,discount_type,discount_value,min_order,max_discount,max_uses,per_customer_limit,starts_at,expires_at,active) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .bind(code,b.discountType,value,minOrder,maxDiscount,maxUses,perCustomer,startsAt,expiresAt,b.active===false?0:1).run();
+  }catch(error){if(/unique|constraint/i.test(String(error?.message||error)))return fail("این کد تخفیف قبلاً ساخته شده است",409);throw error}
+  return json({ok:true},201)
+ }
+ if(path[0]==="coupons"&&path[1]&&path[2]==="delete"&&m==="POST"){
+  const code=String(path[1]||"").toUpperCase();
+  if(!/^[A-Z0-9_-]{3,32}$/.test(code))return fail("کد تخفیف معتبر نیست");
+  const coupon=await env.DB.prepare("SELECT * FROM coupons WHERE code=?").bind(code).first();
+  if(!coupon)return fail("کد تخفیف پیدا نشد",404);
+  const usage=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=?").bind(code).first();
+  const archivedUsageCount=Number(usage?.n||0);
+  const archive={...coupon,deletedAt:new Date().toISOString(),archivedUsageCount,note:"سفارش‌های تاریخی و مبلغ تخفیف آن‌ها حفظ شده‌اند؛ رکوردهای coupon_uses برای رعایت کلید خارجی پس از ثبت گزارش مدیریتی حذف شدند."};
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO admin_audit(actor,action,target_id,details_json) VALUES(?,?,?,?)").bind("admin","coupon_permanent_delete",code,JSON.stringify(archive)),
+   env.DB.prepare("DELETE FROM coupon_uses WHERE code=?").bind(code),
+   env.DB.prepare("DELETE FROM coupons WHERE code=?").bind(code)
+  ]);
+  return json({ok:true,deleted:true,archivedUsageCount})
+ }
+ if(path[0]==="coupons"&&path[1]&&m==="DELETE"){
+  const code=String(path[1]).toUpperCase();
+  const result=await env.DB.prepare("UPDATE coupons SET active=0 WHERE code=? AND active<>0").bind(code).run();
+  if(!result.meta?.changes)return fail("کد تخفیف پیدا نشد یا قبلاً غیرفعال شده است",404);
+  await env.DB.prepare("INSERT INTO admin_audit(actor,action,target_id,details_json) VALUES(?,?,?,?)").bind("admin","coupon_deactivate",code,JSON.stringify({deactivatedAt:new Date().toISOString()})).run();
+  return json({ok:true})
+ }
  if(path[0]==="backup"&&m==="GET"){
   const wanted=(new URL(req.url).searchParams.get("statuses")||"delivered,cancelled").split(",").filter(s=>statusSet.has(s));
   if(!wanted.length)return fail("وضعیت سفارش انتخاب نشده");
+  const totalRow=await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE status IN ("+wanted.map(() => "?").join(",")+")").bind(...wanted).first();
+  const totalEligibleOrders=Number(totalRow?.n||0);
   const rows=await env.DB.prepare("SELECT * FROM orders WHERE status IN ("+wanted.map(() => "?").join(",")+") ORDER BY created_at LIMIT 50").bind(...wanted).all();
   const orderRows=rows.results||[],ids=orderRows.map(o=>o.id);
   if(!ids.length)return fail("برای این وضعیت‌ها سفارشی برای بکاپ وجود ندارد",404);
@@ -203,7 +265,7 @@ async function adminApi(path,req,env){
   ]);
   const token=rid(24);
   await env.DB.prepare("INSERT INTO backup_runs(token,statuses_json,order_ids_json) VALUES(?,?,?)").bind(token,JSON.stringify(wanted),JSON.stringify(ids)).run();
-  return json({kind:"choqamodern-backup-v1",generatedAt:new Date().toISOString(),backupToken:token,statuses:wanted,orders,coupons:coupons.results||[],couponUses:uses.results||[],settings:settings.results||[],adminAudit:audit.results||[],assets,totalAssetBytes:totalBytes,warning:"این فایل شامل اطلاعات شخصی مشتریان و فایل‌های اصلی چاپ است؛ محرمانه نگه دارید."})
+  return json({kind:"choqamodern-backup-v1",generatedAt:new Date().toISOString(),backupToken:token,statuses:wanted,orders,coupons:coupons.results||[],couponUses:uses.results||[],settings:settings.results||[],adminAudit:audit.results||[],assets,totalAssetBytes:totalBytes,totalEligibleOrders,batchLimit:50,hasMore:totalEligibleOrders>orders.length,warning:"این فایل شامل اطلاعات شخصی مشتریان و فایل‌های اصلی چاپ است؛ محرمانه نگه دارید."})
  }
  if(path[0]==="purge"&&m==="POST"){const b=await req.json();if(b.confirm!==true||!b.backupToken)return fail("تأیید و توکن بکاپ لازم است");const run=await env.DB.prepare("SELECT * FROM backup_runs WHERE token=? AND used=0 AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')").bind(b.backupToken).first();if(!run)return fail("بکاپ معتبر نیست یا بیش از ۷ روز از آن گذشته است",409);const allowed=JSON.parse(run.statuses_json),ids=JSON.parse(run.order_ids_json||"[]");if(!Array.isArray(b.statuses)||b.statuses.some(s=>!allowed.includes(s)))return fail("وضعیت انتخابی در بکاپ وجود ندارد");let deleted=0;for(const id of ids){const o=await env.DB.prepare("SELECT id,status FROM orders WHERE id=?").bind(id).first();if(!o||!b.statuses.includes(o.status))continue;await env.DB.prepare("DELETE FROM order_asset_chunks WHERE asset_id IN (SELECT id FROM order_assets WHERE order_id=?)").bind(id).run();await env.DB.prepare("DELETE FROM order_assets WHERE order_id=?").bind(id).run();const uses=await env.DB.prepare("SELECT code FROM coupon_uses WHERE order_id=?").bind(id).all();for(const u of uses.results||[])await env.DB.prepare("UPDATE coupons SET used_count=MAX(0,used_count-1) WHERE code=?").bind(u.code).run();await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run();deleted++}await env.DB.prepare("UPDATE backup_runs SET used=1 WHERE token=?").bind(b.backupToken).run();await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("cloudflare-access","purge_after_backup",JSON.stringify({statuses:b.statuses,deleted})).run();return json({ok:true,deleted})}
  return fail("مسیر مدیریت پیدا نشد",404)
