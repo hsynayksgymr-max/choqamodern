@@ -1,7 +1,5 @@
 import { onRequest as handleApi } from "./functions/api/[[path]].js";
 
-const PRIVATE_PANEL_PATH = "/qcm-console-74d9b21c.html";
-
 function withSecurityHeaders(response) {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
@@ -21,13 +19,17 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // The old obvious path is never served.
+    // The direct /admin.html asset path is never served.
     if (url.pathname === "/admin.html") {
       return withSecurityHeaders(new Response("Not Found", { status: 404 }));
     }
 
-    // This URL is deliberately obscure, but every admin API still requires a valid session.
-    if (url.pathname === PRIVATE_PANEL_PATH) {
+    // The actual admin URL is supplied as a Cloudflare secret, never committed to GitHub.
+    const privatePanelPath = env.ADMIN_PANEL_PATH;
+    const isValidPrivatePath = typeof privatePanelPath === "string"
+      && /^\/qcm-console-[a-f0-9]{32}\.html$/i.test(privatePanelPath);
+
+    if (isValidPrivatePath && url.pathname === privatePanelPath) {
       const target = new URL("/admin.html", url);
       const response = await env.ASSETS.fetch(new Request(target.toString(), request));
       const headers = new Headers(response.headers);
