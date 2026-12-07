@@ -793,6 +793,7 @@
         <div class="glass-card">
             <div class="section-title">مشخصات تی‌شرت و چاپ</div>
             <div class="form-grid">
+                <div class="form-group"><label for="shirt-model">مدل تی‌شرت</label><select id="shirt-model"><option value="classic">تی‌شرت پنبه‌ای کلاسیک</option></select></div>
                 <div class="form-group">
                     <label for="shirt-color">رنگ تی‌شرت</label>
                     <select id="shirt-color">
@@ -1105,7 +1106,7 @@ const STICKER_GALLERY = [
   {name:"طرح 5",url:"https://s6.uupload.ir/files/file_000000009cec8210bb186e430f402c64_j7gm.png"}
 ];
 const $ = id => document.getElementById(id);
-const state = {artworks:[], size:"L", color:"white", fabric:"cotton", place:"front", view:"front", selected:null, quantity:1, couponCode:"", couponDiscount:0, couponSubtotal:null};
+const state = {artworks:[], productId:"classic", size:"L", color:"white", fabric:"cotton", place:"front", view:"front", selected:null, quantity:1, couponCode:"", couponDiscount:0, couponSubtotal:null};
 const fmt = n => Math.round(n).toLocaleString("fa-IR") + " تومان";
 const safeText = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const shirtLayer = $("sticker-layer"), baseImg = $("tshirt-base"), showcase = $("tshirt-showcase");
@@ -1134,14 +1135,14 @@ function updateShirt(){
 function calc(){
   const q=Math.max(1,Math.min(100,Number($("quantity").value)||1));
   state.quantity=q;
-  const base=CONFIG.pricing.base, discount=CONFIG.pricing.discount;
+  const selectedProduct=(CONFIG.pricing.products||[]).find(x=>x.id===state.productId&&x.active!==false);const base=Number(selectedProduct?.price??CONFIG.pricing.base)||0, discount=CONFIG.pricing.discount;
   const size=CONFIG.pricing.sizeExtra[state.size]||0;
   const color=CONFIG.pricing.colorExtra[state.color]||0;
   const fabric=CONFIG.pricing.fabricExtra[state.fabric]||0;
   const place=CONFIG.pricing.printExtra[state.place]||0;
   // قیمت پایه شامل چاپ یک طرح با اندازه اولیه است؛ بزرگ‌کردن همان طرح هزینه را بالا
   // و کوچک‌کردنش هزینه را پایین می‌آورد. هر طرح اضافه، هزینه پایه چاپ جداگانه دارد.
-  const sizeAdjustment=state.artworks.reduce((sum,a)=>sum+CONFIG.pricing.extraArtwork*(((a.w*a.h)/(a.baseArea||a.w*a.h))-1),0);
+  const placeRate=Number(CONFIG.pricing.printRates?.[state.place]??1);const sizeAdjustment=state.artworks.reduce((sum,a)=>sum+CONFIG.pricing.extraArtwork*placeRate*(((a.w*a.h)/(a.baseArea||a.w*a.h))-1),0);
   const extraArtworkCost=Math.max(0,state.artworks.length-1)*CONFIG.pricing.extraArtwork;
   const extra=sizeAdjustment+extraArtworkCost;
   const shipping=Number(CONFIG.pricing.shipping)||0;
@@ -1345,7 +1346,7 @@ async function submitOrder(){
       const a=state.artworks[i];let blob;try{blob=await (await fetch(a.src)).blob();}catch(_){if(!/^https:\/\/s6\.uupload\.ir\//i.test(a.src))throw new Error(`فایل خام برچسب «${a.name}» قابل دریافت نیست؛ لطفاً آن را دوباره از گالری خود بارگذاری کنید.`);continue;}
       if(!blob.type.startsWith('image/'))throw new Error('یکی از فایل‌های برچسب تصویر معتبر نیست');form.append('sticker_'+i,blob,a.name||`sticker-${i}.png`);
     }
-    const price=calc();form.append('order',JSON.stringify({customer,product:{color:state.color,size:state.size,fabric:state.fabric,place:state.place,artworkCount:state.artworks.length},quantity:price.quantity,couponCode:state.couponCode,artworks,shirtSourceUrls:TSHIRT_IMAGES[state.color]||{}}));
+    const price=calc();form.append('order',JSON.stringify({customer,product:{productId:state.productId,color:state.color,size:state.size,fabric:state.fabric,place:state.place,artworkCount:state.artworks.length},quantity:price.quantity,couponCode:state.couponCode,artworks,shirtSourceUrls:TSHIRT_IMAGES[state.color]||{}}));
     const response=await fetch('/api/orders',{method:'POST',body:form});const result=await response.json();if(!response.ok)throw new Error(result.error||'ثبت سفارش انجام نشد');
     toast('سفارش با موفقیت ثبت شد','success');alert(`سفارش شما ثبت شد!\nکد پیگیری: ${result.trackingCode}\nاین کد را برای پیگیری سفارش نگه دارید.`);window.location.href='/track.html?code='+encodeURIComponent(result.trackingCode);
   }catch(e){console.error(e);toast(e.message||'خطا در ثبت سفارش','error');}
@@ -1384,7 +1385,7 @@ function createAmbientParticles(){
 }
 
 async function loadStorefront(){
-  try{const r=await fetch('/api/storefront');if(!r.ok)return;const d=await r.json();if(d.pricing){Object.assign(CONFIG.pricing,d.pricing);invoice();}if(d.maintenance?.enabled){$("maintenance-message").textContent=d.maintenance.message||'فروشگاه موقتاً در حال تعمیرات است.';$("maintenance-gate").classList.add('active');$("submit-wrapper").style.display='none';}}
+  try{const r=await fetch('/api/storefront');if(!r.ok)return;const d=await r.json();if(d.pricing){Object.assign(CONFIG.pricing,d.pricing);const products=(d.pricing.products||[]).filter(x=>x.active!==false);const sel=$("shirt-model");if(sel&&products.length){sel.innerHTML="";for(const p of products){const o=document.createElement("option");o.value=p.id;o.textContent=p.name+" · "+fmt(p.price);sel.append(o)}state.productId=products[0].id;}invoice();}if(d.maintenance?.enabled){$("maintenance-message").textContent=d.maintenance.message||'فروشگاه موقتاً در حال تعمیرات است.';$("maintenance-gate").classList.add('active');$("submit-wrapper").style.display='none';}}
   catch(e){console.warn('Storefront settings unavailable',e);}
 }
 function startPresence(){
@@ -1408,6 +1409,7 @@ function setup(){
   if(splashText)splashText.textContent="چوقامدرن؛ استودیوی چاپ اختصاصی";
   updateShirt();
   document.querySelectorAll(".size-btn").forEach(b=>b.addEventListener("click",()=>setSize(b.dataset.size)));
+  $("shirt-model").addEventListener("change",e=>{state.productId=e.target.value;invoice();});
   $("shirt-color").addEventListener("change",e=>{state.color=e.target.value;updateShirt();});
   $("fabric").addEventListener("change",e=>{state.fabric=e.target.value;invoice();});
   $("print-place").addEventListener("change",e=>{state.place=e.target.value;invoice();});
