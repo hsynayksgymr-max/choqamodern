@@ -23,6 +23,7 @@ async function authApi(path,req,env){
  if(path==="me"&&method==="GET")return json({authenticated:await verifyAdminSession(req,env.DB),username:"admin"});
  if(path==="logout"&&method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});
  if(path!=="login"||method!=="POST")return fail("مسیر ورود پیدا نشد",404);
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_login_attempts (ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
  const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return fail("درخواست ورود معتبر نیست",403);
  const body=await req.json().catch(()=>({})),username=String(body.username||""),password=String(body.password||"");
  if(username!=="admin"||password.length<1)return fail("نام کاربری یا رمز عبور اشتباه است",401);
