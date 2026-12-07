@@ -1,11 +1,16 @@
 name = "choqamodern"
+main = "worker.js"
 compatibility_date = "2026-12-07"
-pages_build_output_dir = "."
 
 [[d1_databases]]
 binding = "DB"
 database_name = "choqamodern-orders"
 database_id = "4b3eaf0e-cdef-4fa1-ba0a-8ee10e988392"
 
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
 [vars]
-# Set ACCESS_TEAM_DOMAIN and ACCESS_AUD in Cloudflare Pages environment variables.
+# Set ACCESS_TEAM_DOMAIN and ACCESS_AUD as Worker secrets/variables in Cloudflare.
