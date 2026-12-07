@@ -52,3 +52,13 @@
 - Production branch remains `main`; feature work deploys as Worker Preview from `feat/commerce-admin-v1`.
 - Preview currently binds to the same D1 database ID as Production because a second free test database was not created. Do not accept real customer orders while testing. Remove test orders after verification or create an isolated D1 database before public launch.
 - Preview builds require Wrangler 4.135.0 or newer; the repository pins this tool version in `package.json`.
+
+
+## ورود ساده و امن مدیر
+- آدرس پنل: `/qcm-console-74d9b21c.html`. مسیر واضح `/admin.html` عمداً پاسخ 404 می‌دهد. مخفی بودن URL فقط لایه اضافی است؛ امنیت اصلی با نشست امن و کنترل API اعمال می‌شود.
+- نام کاربری ثابت: `admin`.
+- پیش از اولین Deploy، در Worker > Settings > Variables and Secrets یک Secret با نام `ADMIN_INITIAL_PASSWORD` بساز و رمز موقت ارائه‌شده را در مقدار آن قرار بده. این رمز داخل GitHub ذخیره نمی‌شود.
+- اولین ورود معتبر، رمز را با PBKDF2 و salt یکتا هش کرده و در D1 ذخیره می‌کند؛ مقدار Secret بعد از اولین ورود دیگر استفاده نمی‌شود و می‌توان آن را از Worker حذف کرد.
+- ورود با کوکی HttpOnly, Secure, SameSite=Strict و نشست ۸ ساعته انجام می‌شود. پس از ورود، از بخش «تغییر رمز ورود» رمز جدید حداقل ۱۲ نویسه‌ای تعیین کن؛ تغییر رمز نشست فعلی را باطل می‌کند.
+- پس از ۵ تلاش ناموفق از یک IP، ورود برای ۱۵ دقیقه محدود می‌شود. جدول تلاش‌ها در اولین درخواست ورود به‌صورت خودکار ایجاد می‌شود.
+- Cloudflare Access برای این مدل ورود لازم نیست؛ APIهای مدیریت خودشان نشست مدیر را اعتبارسنجی می‌کنند.
