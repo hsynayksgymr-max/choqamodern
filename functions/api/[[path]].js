@@ -1,4 +1,4 @@
-import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,adminCookie} from "./_utils.js";
+import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,revokeAdminSession,sameOriginWriteRequest,adminCookie} from "./_utils.js";
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
 const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024;
@@ -17,16 +17,51 @@ async function loadAssetChunks(db,assetId){
  let offset=0;for(const part of parts){merged.set(part,offset);offset+=part.byteLength;}return merged;
 }
 
-async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return null;const r=await fetch(u.toString());if(!r.ok)return null;const blob=await r.blob();if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;return new File([blob],name,{type:blob.type})}
+async function readLimitedBlob(response,maxBytes){
+ const reader=response.body?.getReader();if(!reader)throw new Error("Empty image response");
+ const parts=[];let total=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   total+=value.byteLength;
+   if(total>maxBytes){await reader.cancel();throw new Error("Image size limit exceeded");}
+   parts.push(value);
+  }
+ }finally{try{reader.releaseLock()}catch{}}
+ return new Blob(parts,{type:response.headers.get("content-type")||""});
+}
+async function validImageFile(file){
+ const head=new Uint8Array(await file.slice(0,12).arrayBuffer());
+ const png=head.length>=8&&[137,80,78,71,13,10,26,10].every((b,i)=>head[i]===b);
+ const jpeg=head.length>=3&&head[0]===255&&head[1]===216&&head[2]===255;
+ const webp=head.length>=12&&String.fromCharCode(...head.slice(0,4))==="RIFF"&&String.fromCharCode(...head.slice(8,12))==="WEBP";
+ return (file.type==="image/png"&&png)||(file.type==="image/jpeg"&&jpeg)||(file.type==="image/webp"&&webp);
+}
+async function remoteImage(url,name){
+ let u;try{u=new URL(url)}catch{return null}
+ if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return null;
+ try{
+  const response=await fetch(u.toString(),{redirect:"error"});
+  if(!response.ok)return null;
+  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
+  if(length>MAX_IMAGE_BYTES||!/^image\/(png|jpeg|webp)$/i.test(type))return null;
+  const blob=await readLimitedBlob(response,MAX_IMAGE_BYTES);
+  if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;
+  const file=new File([blob],name,{type:blob.type});if(!await validImageFile(file))return null;
+  return file;
+ }catch{return null}
+}
 async function authApi(path,req,env){
  const method=req.method;
  if(path==="me"&&method==="GET")return json({authenticated:await verifyAdminSession(req,env.DB),username:"admin"});
- if(path==="logout"&&method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});
+ if(path==="logout"&&method==="POST"){if(!sameOriginWriteRequest(req))return fail("درخواست خروج از مبدأ نامعتبر رد شد.",403);await revokeAdminSession(req,env.DB);return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});}
  if(path!=="login"||method!=="POST")return fail("مسیر ورود پیدا نشد",404);
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
+ await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<=?").bind(Date.now()).run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_login_attempts (ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
- const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return fail("درخواست ورود معتبر نیست",403);
+ if(!sameOriginWriteRequest(req))return fail("درخواست ورود از مبدأ نامعتبر رد شد.",403);
  const body=await req.json().catch(()=>({})),username=String(body.username||""),password=String(body.password||"");
- if(username!=="admin"||password.length<1)return fail("نام کاربری یا رمز عبور اشتباه است",401);
+ if(username!=="admin"||password.length<16||password.length>128)return fail("نام کاربری یا رمز عبور اشتباه است",401);
  const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown");
  const current=await env.DB.prepare("SELECT attempts,locked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipHash).first();
  const now=Math.floor(Date.now()/1000);
@@ -47,31 +82,55 @@ async function authApi(path,req,env){
   }
  }
  await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,0,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,locked_until=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash).run();
- const session=await createAdminSession(auth);
+ const session=await createAdminSession(env.DB);
  return new Response(JSON.stringify({ok:true,username:"admin"}),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie(session.token)}});
 }
 async function publicApi(path,req,env){
  if(path==="storefront"&&req.method==="GET"){const [maintenance,pricing,profile]=await Promise.all([setting(env.DB,"maintenance",{enabled:false}),setting(env.DB,"pricing",{}),setting(env.DB,"store_profile",{})]);return json({maintenance,pricing,profile:{title:profile.title||"چوقامدرن",bank_instructions:profile.bank_instructions||""}})}
  if(path==="presence"&&req.method==="GET"){const now=Math.floor(Date.now()/1000);await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
- if(path==="presence"&&req.method==="POST"){const b=await req.json();const id=String(b.visitorId||"");if(!/^[a-f0-9-]{24,64}$/i.test(id))return fail("شناسه بازدید معتبر نیست");const now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO presence(visitor_id,last_seen) VALUES(?,?) ON CONFLICT(visitor_id) DO UPDATE SET last_seen=excluded.last_seen").bind(id,now).run();await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
+ if(path==="presence"&&req.method==="POST"){if(!sameOriginWriteRequest(req))return fail("درخواست آمار بازدید از مبدأ نامعتبر رد شد.",403);const b=await req.json();const id=String(b.visitorId||"");if(!/^[a-f0-9-]{24,64}$/i.test(id))return fail("شناسه بازدید معتبر نیست");const now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO presence(visitor_id,last_seen) VALUES(?,?) ON CONFLICT(visitor_id) DO UPDATE SET last_seen=excluded.last_seen").bind(id,now).run();await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
  if(path==="track"&&req.method==="GET"){const code=new URL(req.url).searchParams.get("code")?.trim().toUpperCase();if(!code)return fail("کد پیگیری را وارد کنید");const o=await env.DB.prepare("SELECT id,tracking_code,customer_name,quantity,total_price,status,payment_deadline,cancellation_reason,created_at,updated_at FROM orders WHERE tracking_code=?").bind(code).first();if(!o)return fail("سفارشی با این کد پیدا نشد",404);const h=await env.DB.prepare("SELECT status,note,changed_at FROM order_status_history WHERE order_id=? ORDER BY changed_at").bind(o.id).all();const messages={awaiting_payment_info:"در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول",awaiting_payment:"اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم",printing:"در حال چاپ طرح روی تی‌شرت انتخابی",shipped:"در حال ارسال",delivered:"تحویل داده شده",cancelled:o.cancellation_reason||"سفارش لغو شده است"};return json({trackingCode:o.tracking_code,quantity:o.quantity,total:o.total_price,status:o.status,statusText:messages[o.status]||"در حال بررسی",paymentDeadline:o.payment_deadline,cancellationReason:o.cancellation_reason,createdAt:o.created_at,updatedAt:o.updated_at,history:h.results||[]})}
- if(path==="coupons/validate"&&req.method==="POST"){const b=await req.json();const code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!c)return fail("کد تخفیف معتبر یا فعال نیست");const now=new Date().toISOString();if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);return json({valid:true,code,discount:Math.min(amount,discount)})}
- if(path==="image-proxy"&&req.method==="GET"){let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return fail("میزبان تصویر مجاز نیست",403);const r=await fetch(u.toString());if(!r.ok)return new Response("Image unavailable",{status:r.status});const type=r.headers.get("content-type")||"";if(!/^image\/(png|jpeg|webp|avif)$/i.test(type))return fail("فرمت تصویر پشتیبانی نمی‌شود",415);const len=Number(r.headers.get("content-length")||0);if(len>8*1024*1024)return fail("حجم تصویر بیش از حد مجاز است",413);return new Response(r.body,{headers:{"content-type":type,"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})}
+ if(path==="coupons/validate"&&req.method==="POST"){if(!sameOriginWriteRequest(req))return fail("درخواست کد تخفیف از مبدأ نامعتبر رد شد.",403);const b=await req.json();const code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!c)return fail("کد تخفیف معتبر یا فعال نیست");const now=new Date().toISOString();if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);return json({valid:true,code,discount:Math.min(amount,discount)})}
+ if(path==="image-proxy"&&req.method==="GET"){
+  let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}
+  if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return fail("میزبان تصویر مجاز نیست",403);
+  let response;try{response=await fetch(u.toString(),{redirect:"error"})}catch{return fail("دریافت تصویر از میزبان مجاز ناموفق بود",502)}
+  if(!response.ok)return new Response("Image unavailable",{status:response.status});
+  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
+  if(!/^image\/(png|jpeg|webp|avif)$/i.test(type))return fail("فرمت تصویر پشتیبانی نمی‌شود",415);
+  if(length>8*1024*1024)return fail("حجم تصویر بیش از حد مجاز است",413);
+  let blob;try{blob=await readLimitedBlob(response,8*1024*1024)}catch{return fail("حجم تصویر بیش از حد مجاز است",413)}
+  return new Response(blob,{headers:{"content-type":blob.type||type,"content-length":String(blob.size),"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})
+ }
  if(path==="orders"&&req.method==="POST"){
+  if(!sameOriginWriteRequest(req))return fail("درخواست ثبت سفارش از مبدأ نامعتبر رد شد.",403);
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS public_order_rate_limits (ip_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)").run();
+  const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown"),nowSeconds=Math.floor(Date.now()/1000);
+  await env.DB.prepare("DELETE FROM public_order_rate_limits WHERE window_start<?").bind(nowSeconds-86400).run();
+  const limiter=await env.DB.prepare("SELECT window_start,attempts FROM public_order_rate_limits WHERE ip_hash=?").bind(ipHash).first();
+  if(limiter&&Number(limiter.window_start)>nowSeconds-3600&&Number(limiter.attempts)>=12)return fail("برای جلوگیری از ثبت سفارش‌های تکراری، لطفاً یک ساعت دیگر دوباره تلاش کن.",429);
+  await env.DB.prepare("INSERT INTO public_order_rate_limits(ip_hash,window_start,attempts) VALUES(?,?,1) ON CONFLICT(ip_hash) DO UPDATE SET window_start=CASE WHEN public_order_rate_limits.window_start<=? THEN excluded.window_start ELSE public_order_rate_limits.window_start END,attempts=CASE WHEN public_order_rate_limits.window_start<=? THEN 1 ELSE public_order_rate_limits.attempts+1 END").bind(ipHash,nowSeconds,nowSeconds-3600,nowSeconds-3600).run();
+  const requestBytes=Number(req.headers.get("content-length")||0);if(requestBytes>40*1024*1024)return fail("حجم درخواست سفارش بیش از حد مجاز است.",413);
   const form=await req.formData();const payload=JSON.parse(String(form.get("order")||"{}")),c=payload.customer||{},p=payload.product||{},qty=Math.floor(Number(payload.quantity)||0);
   if(String(c.fullname||"").trim().length<3||String(c.phone||"").replace(/\D/g,"").length<10||String(c.address||"").trim().length<8)return fail("اطلاعات تماس یا نشانی کامل نیست");
   if(qty<1||qty>100||!["S","M","L","XL","XXL","3XL","4XL"].includes(p.size)||!["navy","mocha","green","brown","black","red","white"].includes(p.color)||p.fabric!=="cotton"||!["front","back","side","both"].includes(p.place))return fail("مشخصات سفارش معتبر نیست");
   const maintenance=await setting(env.DB,"maintenance",{enabled:false});if(maintenance.enabled)return fail(maintenance.message||"ثبت سفارش موقتاً غیرفعال است",503);
-  const t=await setting(env.DB,"pricing",{}),meta=Array.isArray(payload.artworks)?payload.artworks:[],count=meta.length;if(count<1||count>15||count!==Number(p.artworkCount))return fail("اطلاعات برچسب‌های سفارش معتبر نیست");
-  const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Number(chosen?.price??t.base)||0,baseDiscount=Number(t.discount)||0,size=Number(t.sizeExtra?.[p.size])||0,color=Number(t.colorExtra?.[p.color])||0,fabric=Number(t.fabricExtra?.[p.fabric])||0,place=Number(t.printExtra?.[p.place])||0,rate=Number(t.extraArtwork)||0,placeRate=Number(t.printRates?.[p.place]??1);
+  const t=await setting(env.DB,"pricing",{}),meta=Array.isArray(payload.artworks)?payload.artworks:[],count=meta.length;
+  if(count<1||count>15||count!==Number(p.artworkCount))return fail("اطلاعات برچسب‌های سفارش معتبر نیست");
+  for(const a of meta){
+   const x=Number(a.x),y=Number(a.y),w=Number(a.w),h=Number(a.h),baseArea=Number(a.baseArea),rotation=Number(a.rotation||0);
+   if(!["front","back","side"].includes(a.side)||![x,y,w,h,baseArea,rotation].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||w>1||h>1||x+w>1.001||y+h>1.001||baseArea<=0||baseArea>1||Math.abs(rotation)>360||String(a.name||"").length>100)return fail("مختصات یا مشخصات یکی از برچسب‌ها معتبر نیست");
+   if(a.sourceUrl){try{const source=new URL(a.sourceUrl);if(source.protocol!=="https:"||source.hostname!=="s6.uupload.ir"||source.username||source.password)return fail("منبع یکی از تصاویر برچسب مجاز نیست")}catch{return fail("آدرس یکی از برچسب‌ها معتبر نیست")}}
+  }
+  const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Number(chosen?.price??t.base)||0,baseDiscount=Number(t.discount)||0,size=Number(t.sizeExtra?.[p.size])||0,color=Number(t.colorExtra?.[p.color])||0,fabric=Number(t.fabricExtra?.[p.fabric])||0,place=Number(t.printExtra?.[p.place])||0,rate=Number(t.extraArtwork)||0,placeRateRaw=Number(t.printRates?.[p.place]??1),placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
   if(products.length&&(!chosen||!chosen.active))return fail("مدل تی‌شرت انتخاب‌شده دیگر فعال نیست");
-  const adjust=meta.reduce((sum,a)=>sum+rate*placeRate*((Number(a.w||0)*Number(a.h||0))/Math.max(.000001,Number(a.baseArea||Number(a.w||0)*Number(a.h||0)))-1),0),extra=rate*placeRate*Math.max(0,count-1)+adjust,shipping=Number(t.shipping)||0,subtotal=Math.max(0,(base-baseDiscount+size+color+fabric+place+extra+shipping)*qty);
+  const standardPrintCost=Math.max(100,Math.round(Math.max(0,rate)*Math.max(0,placeRate))),printCost=meta.reduce((sum,a)=>{const area=Math.max(0,Number(a.w))*Math.max(0,Number(a.h)),baseArea=Math.max(.000001,Number(a.baseArea));return sum+Math.max(100,Math.round(standardPrintCost*(area/baseArea)))},0),includedPrint=count?standardPrintCost:0,extra=printCost-includedPrint,shipping=Number(t.shipping)||0,subtotal=Math.max(0,(base-baseDiscount+size+color+fabric+place+extra+shipping)*qty);
   let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(String(c.phone).replace(/\D/g,"")),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(subtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(subtotal,discount);coupon=code}
-  const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES)return fail("هر فایل تصویر باید PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
+  const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES||!await validImageFile(val))return fail("هر فایل باید تصویر واقعی PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
   if(!["front","back","side"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی سه نمای تی‌شرت کامل نیستند");
   for(let i=0;i<meta.length;i++){if(assets.some(a=>a.key==="sticker_"+i))continue;const f=await remoteImage(meta[i].sourceUrl,"gallery-sticker-"+i);if(!f)return fail("فایل خام برچسب شماره "+(i+1)+" قابل ذخیره نیست؛ دوباره بارگذاری کنید");assets.push({key:"sticker_"+i,file:f})}
   if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>18)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۳۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
-  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side"]},price={base,baseDiscount,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
+  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side"]},price={base,baseDiscount,includedPrint,printCost,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
   try{
    await env.DB.prepare("INSERT INTO orders(id,tracking_code,customer_name,phone,email,address,postal_code,notes,product_json,pricing_json,quantity,subtotal,discount_amount,total_price,coupon_code,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment_info')").bind(id,tracking,c.fullname,c.phone,c.email||null,c.address,c.postalcode||null,c.notes||null,JSON.stringify(product),JSON.stringify(price),qty,subtotal,discount,total,coupon).run();
    for(const asset of assets)await saveAssetChunks(env.DB,id,{type:String(asset.key).startsWith("sticker_")?"sticker":"shirt_final_view",key:asset.key,file:asset.file});
@@ -86,13 +145,15 @@ async function publicApi(path,req,env){
 async function adminApi(path,req,env){
  if(!(await verifyAdminSession(req,env.DB)))return fail("برای انجام این کار ابتدا وارد پنل مدیریت شو.",401);
  const m=req.method;
+ if(!["GET","HEAD"].includes(m)&&!sameOriginWriteRequest(req))return fail("درخواست مدیریتی از مبدأ نامعتبر رد شد.",403);
  if(path[0]==="auth"&&path[1]==="change-password"&&m==="POST"){
   const body=await req.json().catch(()=>({})),current=String(body.currentPassword||""),next=String(body.newPassword||"");
   const auth=await setting(env.DB,"admin_auth",null);
   if(!await checkAdminPassword(current,auth))return fail("رمز فعلی درست نیست",401);
-  if(next.length<12||next.length>128)return fail("رمز جدید باید حداقل ۱۲ و حداکثر ۱۲۸ نویسه باشد.");
+  if(next.length<16||next.length>128)return fail("رمز جدید باید حداقل ۱۶ و حداکثر ۱۲۸ نویسه باشد.");
   if(next===current)return fail("رمز جدید باید با رمز فعلی متفاوت باشد.");
   await saveSetting(env.DB,"admin_auth",await createAdminAuth(next));
+  await env.DB.prepare("DELETE FROM admin_sessions").run();
   await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("admin","password_changed",JSON.stringify({changedAt:new Date().toISOString()})).run();
   return new Response(JSON.stringify({ok:true,message:"رمز تغییر کرد؛ با رمز جدید دوباره وارد شو."}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie("",0)}});
  }

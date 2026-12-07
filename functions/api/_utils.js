@@ -23,23 +23,46 @@ async function checkAdminPassword(password,auth){
  const candidate=await passwordDigest(password,auth.salt);
  let diff=0;for(let i=0;i<candidate.length;i++)diff|=candidate.charCodeAt(i)^auth.hash.charCodeAt(i);return diff===0;
 }
-async function createAdminSession(auth){
- const expires=Date.now()+8*60*60*1000,nonce=rid(16),payload=expires+"."+nonce;
- const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(auth.salt+":"+auth.hash),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
- const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload));
- return {token:payload+"."+toHex(mac),expires};
+async function createAdminSession(db){
+ const token=rid(32);
+ const tokenHash=await hash(token);
+ const expires=Date.now()+8*60*60*1000;
+ await db.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(tokenHash,expires).run();
+ return {token,expires};
+}
+function getAdminCookieToken(request){
+ const cookies=request.headers.get("Cookie")||"";
+ return (cookies.match(/(?:^|;\s*)cm_admin_session=([^;]+)/)||[])[1]||"";
 }
 async function verifyAdminSession(request,db){
  try{
-  const cookies=request.headers.get("Cookie")||"";
-  const token=(cookies.match(/(?:^|;\s*)cm_admin_session=([^;]+)/)||[])[1];
-  if(!token)return false;
-  const [expText,nonce,signature]=token.split(".");
-  const expires=Number(expText);if(!Number.isFinite(expires)||expires<Date.now()||!nonce||!signature)return false;
-  const auth=await setting(db,"admin_auth",null);if(!auth?.salt||!auth?.hash)return false;
-  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(auth.salt+":"+auth.hash),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
-  return await crypto.subtle.verify("HMAC",key,hexBytes(signature),new TextEncoder().encode(expText+"."+nonce));
+  const token=getAdminCookieToken(request);
+  if(!/^[a-f0-9]{64}$/i.test(token))return false;
+  const tokenHash=await hash(token);
+  const row=await db.prepare("SELECT expires_at FROM admin_sessions WHERE token_hash=?").bind(tokenHash).first();
+  if(!row)return false;
+  if(Number(row.expires_at)<=Date.now()){
+   await db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(tokenHash).run();
+   return false;
+  }
+  return true;
  }catch{return false}
 }
+async function revokeAdminSession(request,db){
+ try{
+  const token=getAdminCookieToken(request);
+  if(/^[a-f0-9]{64}$/i.test(token)){
+   await db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(await hash(token)).run();
+  }
+ }catch{}
+}
+function sameOriginWriteRequest(request){
+ const target=new URL(request.url).origin;
+ const origin=request.headers.get("Origin");
+ if(origin)return origin===target;
+ const referer=request.headers.get("Referer");
+ if(!referer)return false;
+ try{return new URL(referer).origin===target}catch{return false}
+}
 const adminCookie=(token,maxAge=28800)=>"cm_admin_session="+(token||"")+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+maxAge;
-export {json,fail,rid,setting,saveSetting,hash,b64,passwordDigest,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,adminCookie};
+export {json,fail,rid,setting,saveSetting,hash,b64,passwordDigest,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,revokeAdminSession,sameOriginWriteRequest,adminCookie};
