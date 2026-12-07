@@ -46,3 +46,9 @@
 - فایل‌های قابل‌مشاهده داخل `public/` قرار می‌گیرند؛ `worker.js` درخواست‌های `/api/*` را به API router می‌فرستد.
 - در Workers Builds، ریشه مخزن را انتخاب کن، Build command خالی و Deploy command برابر `npx wrangler deploy` باشد.
 - شاخه متصل برای استقرار اولیه `feat/commerce-admin-v1` است. پیش از تغییر Production branch، نسخه را در Preview بررسی کن.
+
+
+## Worker Previews
+- Production branch remains `main`; feature work deploys as Worker Preview from `feat/commerce-admin-v1`.
+- Preview currently binds to the same D1 database ID as Production because a second free test database was not created. Do not accept real customer orders while testing. Remove test orders after verification or create an isolated D1 database before public launch.
+- Preview builds require Wrangler 4.135.0 or newer; the repository pins this tool version in `package.json`.
