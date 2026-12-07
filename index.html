@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#050508">
+    <title>چوقامدرن | طراحی تی‌شرت سفارشی</title>
+    
+    
+    
+    
+
+    <style>
+        /* =========================================
+           متغیرهای اصلی و تنظیمات پایه
+           ========================================= */
+        :root {
+            --bg-dark: #050508;
+            --glass-bg: rgba(255, 255, 255, 0.04);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --primary: #d4af37;
+            --primary-glow: rgba(212, 175, 55, 0.42);
+            --accent: #d4af37;
+            --success: #00c853;
+            --danger: #f5576c;
+            --text-main: #ffffff;
+            --text-muted: rgba(255, 255, 255, 0.6);
+            --radius-lg: 32px;
+            --radius-md: 20px;
+            --radius-sm: 12px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            font-family: 'Vazirmatn', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            min-height: 100vh;
+            overflow-x: hidden;
+            position: relative;
+            line-height: 1.6;
+        }
+
+        /* پس‌زمینه زنده و پویا */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            background: 
+                radial-gradient(circle at 15% 30%, rgba(212, 175, 55, 0.10) 0%, transparent 40%),
+                radial-gradient(circle at 85% 70%, rgba(212, 175, 55, 0.08) 0%, transparent 40%);
+            animation: ambientPulse 10s ease-in-out infinite alternate;
+            pointer-events: none;
+        }
+        @keyframes ambientPulse {
+            0% { opacity: 0.6; transform: scale(1); }
+            100% { opacity: 1; transform: scale(1.05); }
+        }
+
+        /* ذرات معلق */
+        .particles { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+        .particle {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            animation: floatUp linear infinite;
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(100vh) scale(0); opacity: 0; }
+            20% { opacity: 0.6; }
+            100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+        }
+
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 850px;
+            margin: 0 auto;
+            padding: 24px 20px 80px;
+        }
+
+        /* =========================================
+           تایپوگرافی و افکت تایپ
+           ========================================= */
+        .header { text-align: center; margin: 40px 0 30px; }
+        .brand-name {
+            font-size: clamp(2.5rem, 8vw, 4rem);
+            font-weight: 900;
+            background: linear-gradient(135deg, #fff 0%, var(--primary) 50%, var(--accent) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            display: inline-block;
+            position: relative;
+            filter: drop-shadow(0 0 20px var(--primary-glow));
+        }
+        .brand-name::after {
+            content: '|';
+            position: absolute;
+            left: -10px;
+            color: var(--primary);
+            animation: blink 1s infinite;
+            -webkit-text-fill-color: var(--primary);
+        }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 1.1rem;
+            font-weight: 300;
+            margin-top: 10px;
+            opacity: 0;
+            animation: fadeInUp 1s 1s forwards;
+        }
+        @keyframes fadeInUp { to { opacity: 1; transform: translateY(0); } from { opacity: 0; transform: translateY(20px); } }
+
+        /* =========================================
+           کارت‌های شیشه‌ای (Glassmorphism)
+           ========================================= */
+        .glass-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-lg);
+            padding: 28px;
+            margin: 24px 0;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+        .glass-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 48px rgba(212, 175, 55, 0.10);
+            border-color: rgba(255, 255, 255, 0.15);
+        }
+
+        .section-title {
+            font-size: 1.15rem;
+            font-weight: 800;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--text-main);
+        }
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 22px;
+            background: linear-gradient(180deg, var(--primary), var(--accent));
+            border-radius: 2px;
+            box-shadow: 0 0 8px var(--primary);
+        }
+
+        /* =========================================
+           نمایشگر تی‌شرت (گوشه‌های گرد مینیمال)
+           ========================================= */
+        .tshirt-showcase {
+            position: relative;
+            width: 100%;
+            max-width: 420px;
+            aspect-ratio: 1 / 1;
+            margin: 0 auto;
+            border-radius: 40px;
+            overflow: hidden; /* کلید گوشه‌های گرد */
+            background: #f0f2f5;
+            box-shadow: 
+                0 25px 60px rgba(0,0,0,0.5),
+                inset 0 0 0 1px rgba(255,255,255,0.2);
+            animation: breathe 5s ease-in-out infinite;
+        }
+        @keyframes breathe {
+            0%, 100% { box-shadow: 0 25px 60px rgba(0,0,0,0.5), 0 0 0 0 rgba(79, 172, 254, 0); }
+            50% { box-shadow: 0 30px 70px rgba(0,0,0,0.6), 0 0 40px 5px rgba(212, 175, 55, 0.15); }
+        }
+
+        .tshirt-base {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            -webkit-user-drag: none;
+            user-select: none;
+        }
+        .tshirt-showcase:not(.has-shirt-image)::after {
+            content: "تصویر تی‌شرت در دسترس نیست";
+            position:absolute;inset:0;display:grid;place-items:center;padding:28px;
+            text-align:center;color:#555;font-size:.9rem;line-height:2;z-index:2;
+            background:linear-gradient(145deg,#f7f7f5,#e9e9e6);
+        }
+        .tshirt-showcase.has-shirt-image::after {display:none;}
+
+        .sticker-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .sticker-item {
+            position: absolute;
+            cursor: grab;
+            pointer-events: all;
+            border: 2px dashed transparent;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            user-select: none;
+            touch-action: none; /* حیاتی برای جلوگیری از اسکرول در اندروید */
+            filter: drop-shadow(0 4px 8px rgba(0,0,0,0.25));
+        }
+        .sticker-item:active { cursor: grabbing; }
+        .sticker-item.dragging {
+            border-color: var(--primary);
+            box-shadow: 0 0 15px var(--primary-glow);
+            z-index: 100;
+        }
+        .sticker-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+            display: block;
+        }
+
+        .sticker-controls {
+            position: absolute;
+            top: -14px;
+            right: -14px;
+            display: flex;
+            gap: 8px;
+            opacity: 0;
+            transform: scale(0.8);
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .sticker-item:hover .sticker-controls,
+        .sticker-item.dragging .sticker-controls {
+            opacity: 1;
+            transform: scale(1);
+        }
+        .sticker-btn {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            border: 2px solid #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            cursor: pointer;
+            color: white;
+            font-weight: 900;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+            transition: transform 0.1s;
+        }
+        .sticker-btn:active { transform: scale(0.9); }
+        .btn-resize { background: var(--primary); cursor: nwse-resize; }
+        .btn-shrink { background: #555; cursor: zoom-out; }
+        .btn-delete { background: var(--danger); }
+
+        /* =========================================
+           آپلود فایل
+           ========================================= */
+        .upload-zone {
+            border: 2px dashed rgba(255, 255, 255, 0.15);
+            border-radius: var(--radius-md);
+            padding: 36px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: rgba(255, 255, 255, 0.02);
+        }
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: var(--primary);
+            background: rgba(212, 175, 55, 0.06);
+            box-shadow: 0 0 30px rgba(212, 175, 55, 0.10);
+        }
+        .upload-zone.disabled {
+            opacity: 0.4;
+            pointer-events: none;
+            border-color: var(--danger);
+        }
+        .upload-icon { font-size: 2.5rem; margin-bottom: 10px; display: block; }
+        .upload-text { color: var(--text-muted); font-size: 0.95rem; }
+        .upload-counter { color: var(--primary); font-weight: 700; margin-top: 10px; font-size: 1.1rem; }
+        #file-input { display: none; }
+
+        .previews-container {
+            display: flex;
+            gap: 12px;
+            margin-top: 20px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .preview-item {
+            width: 70px;
+            height: 70px;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 2px solid rgba(255,255,255,0.2);
+            position: relative;
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes popIn { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .preview-item img { width: 100%; height: 100%; object-fit: cover; }
+        .preview-remove {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 20px;
+            height: 20px;
+            background: var(--danger);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        /* =========================================
+           فاکتور قیمت داینامیک
+           ========================================= */
+        .invoice-box {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: var(--radius-md);
+            padding: 20px;
+            margin-top: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .invoice-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 0.95rem;
+            color: var(--text-muted);
+        }
+        .invoice-row.discount { color: var(--success); }
+        .invoice-row.extra { color: var(--accent); }
+        .invoice-divider {
+            height: 1px;
+            background: rgba(255,255,255,0.1);
+            margin: 15px 0;
+        }
+        .invoice-total {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.3rem;
+            font-weight: 900;
+            color: var(--text-main);
+            text-shadow: 0 0 15px var(--primary-glow);
+        }
+        .price-tag {
+            font-variant-numeric: tabular-nums;
+            direction: ltr;
+        }
+
+        /* =========================================
+           فرم و دکمه‌ها
+           ========================================= */
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        @media (max-width: 600px) {
+            .form-grid { grid-template-columns: 1fr; }
+            .tshirt-showcase { max-width: 320px; }
+        }
+        .form-group { display: flex; flex-direction: column; gap: 8px; }
+        .form-group.full { grid-column: 1 / -1; }
+        .form-group label { font-size: 0.9rem; color: var(--text-muted); font-weight: 600; }
+        
+        .form-group input, .form-group textarea, .form-group select {
+            padding: 14px 18px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: var(--radius-sm);
+            background: rgba(0, 0, 0, 0.2);
+            color: #fff;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            outline: none;
+        }
+        .form-group input:focus, .form-group textarea:focus, .form-group select:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.15);
+        }
+        .form-group select option { background: #1a1a2e; }
+
+        .size-selector {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .size-btn {
+            flex: 1;
+            min-width: 50px;
+            padding: 12px;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: var(--radius-sm);
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 700;
+        }
+        .size-btn:hover { border-color: var(--primary); color: var(--primary); }
+        .size-btn.active {
+            background: linear-gradient(135deg, var(--primary), #f4d77a);
+            color: #000;
+            border-color: transparent;
+            box-shadow: 0 4px 15px var(--primary-glow);
+        }
+
+        .submit-wrapper {
+            text-align: center;
+            margin: 40px 0;
+            opacity: 0;
+            transform: translateY(30px);
+            transition: all 0.6s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+        }
+        .submit-wrapper.visible { opacity: 1; transform: translateY(0); }
+        
+        .submit-btn {
+            position: relative;
+            padding: 20px 60px;
+            font-size: 1.3rem;
+            font-weight: 900;
+            color: #090909;
+            background: linear-gradient(135deg, #f4d77a 0%, #b8860b 100%);
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            overflow: hidden;
+            transition: all 0.3s;
+            box-shadow: 0 10px 40px rgba(245, 87, 108, 0.4);
+        }
+        .submit-btn::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%;
+            width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+            transition: 0.5s;
+        }
+        .submit-btn:hover::before { left: 100%; }
+        .submit-btn:hover { transform: translateY(-3px) scale(1.02); box-shadow: 0 15px 50px rgba(245, 87, 108, 0.6); }
+        .submit-btn:active { transform: scale(0.95); }
+
+        /* =========================================
+           لودینگ، Toast و کانفتی
+           ========================================= */
+        .loading-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(5, 5, 8, 0.9);
+            backdrop-filter: blur(10px);
+            z-index: 10000;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .loading-overlay.active { display: flex; }
+        .loader {
+            width: 50px; height: 50px;
+            border: 4px solid rgba(255,255,255,0.1);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: rgba(20, 20, 30, 0.95);
+            color: #fff;
+            padding: 16px 32px;
+            border-radius: 16px;
+            z-index: 10001;
+            transition: transform 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            border: 1px solid rgba(255,255,255,0.1);
+            font-weight: 600;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+            white-space: nowrap;
+        }
+        .toast.show { transform: translateX(-50%) translateY(0); }
+        .toast.error { border-color: var(--danger); color: var(--danger); }
+        .toast.success { border-color: var(--success); color: var(--success); }
+
+        .confetti-container { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
+        .confetti {
+            position: absolute;
+            width: 10px; height: 10px;
+            top: -10px;
+            animation: confettiFall linear forwards;
+        }
+        @keyframes confettiFall { to { transform: translateY(100vh) rotate(720deg); opacity: 0; } }
+
+        .hint-box {
+            background: rgba(212, 175, 55, 0.10);
+            border: 1px solid rgba(79, 172, 254, 0.3);
+            border-radius: var(--radius-sm);
+            padding: 15px;
+            margin-top: 20px;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            line-height: 1.8;
+        }
+
+        :root { --primary:#d4af37; --primary-glow:rgba(212,175,55,.42); --accent:#f4d77a; }
+        .ambient-bg { background:radial-gradient(circle at 15% 30%,rgba(212,175,55,.10),transparent 40%),radial-gradient(circle at 85% 70%,rgba(212,175,55,.07),transparent 40%); }
+        .glass-card:hover { box-shadow:0 12px 48px rgba(212,175,55,.09); }
+        .section-title::before { background:linear-gradient(180deg,#f4d77a,#9d7414); box-shadow:0 0 8px #d4af37; }
+        .brand-name { background:linear-gradient(135deg,#fff 0%,#f4d77a 48%,#b8860b 100%); -webkit-background-clip:text; background-clip:text; filter:drop-shadow(0 0 20px rgba(212,175,55,.3)); }
+        .brand-name::after { color:#d4af37; -webkit-text-fill-color:#d4af37; }
+        .tshirt-showcase { background:linear-gradient(145deg,#ececec,#fff); }
+        .sticker-item { transform-origin:center center; }
+        .sticker-item.selected { border-color:#d4af37; box-shadow:0 0 16px rgba(212,175,55,.35); }
+        .sticker-controls { z-index:5; }
+        .btn-resize { background:#b8860b; }
+        .upload-zone:hover,.upload-zone.dragover { border-color:#d4af37; background:rgba(212,175,55,.06); box-shadow:0 0 30px rgba(212,175,55,.1); }
+        .upload-counter { color:#f4d77a; }
+        .size-btn.active { background:linear-gradient(135deg,#f4d77a,#b8860b); color:#080808; box-shadow:0 4px 15px rgba(212,175,55,.3); }
+        .submit-btn { color:#080808; background:linear-gradient(135deg,#f4d77a,#b8860b); box-shadow:0 10px 40px rgba(212,175,55,.25); }
+        .submit-btn:hover { box-shadow:0 15px 50px rgba(212,175,55,.35); }
+        .form-group input:focus,.form-group textarea:focus,.form-group select:focus { border-color:#d4af37; box-shadow:0 0 0 3px rgba(212,175,55,.14); }
+        .form-group select option { background:#17140b; }
+        .invoice-total { text-shadow:0 0 15px rgba(212,175,55,.2); }
+        .hint-box { background:rgba(212,175,55,.07); border-color:rgba(212,175,55,.22); }
+        .studio-toolbar,.orders-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:9px; margin:15px 0; }
+        .tool-chip,.gallery-design { border:1px solid rgba(212,175,55,.35); color:#f4d77a; background:rgba(212,175,55,.07); border-radius:12px; padding:9px 14px; cursor:pointer; font:inherit; transition:.2s; }
+        .tool-chip:hover,.tool-chip.active,.gallery-design:hover { background:linear-gradient(135deg,#f4d77a,#b8860b); color:#111; }
+        .gallery-wrap { margin-top:20px; }
+        .gallery-heading { color:#f4d77a; font-weight:800; margin-bottom:10px; }
+        .design-gallery { display:flex; flex-wrap:wrap; gap:9px; }
+        .gallery-design { min-width:0; font-size:.9rem; }
+        .orders-list { margin-top:16px; display:grid; gap:12px; }
+        .order-card { border:1px solid rgba(212,175,55,.22); background:rgba(0,0,0,.25); border-radius:14px; padding:14px; }
+        .order-card button { margin:8px 5px 0 0; }
+        .order-detail { white-space:pre-wrap; color:var(--text-muted); font-size:.88rem; margin-top:8px; }
+        .sticker-item .sticker-controls button { touch-action:manipulation; }
+        .sticker-btn { border-color:#171717; }
+        .toast { white-space:normal; max-width:min(92vw,520px); text-align:center; }
+
+        /* معرفی اولیه و ظاهر زنده‌تر */
+        html { scroll-behavior:smooth; scroll-padding-top:18px; }
+        .intro-panel {
+            position:relative; overflow:hidden; margin-top:22px; padding:clamp(22px,4vw,42px);
+            border-color:rgba(212,175,55,.28);
+            background:linear-gradient(135deg,rgba(212,175,55,.10),rgba(255,255,255,.025) 48%,rgba(212,175,55,.055));
+            box-shadow:0 18px 65px rgba(0,0,0,.35), inset 0 0 45px rgba(212,175,55,.035);
+        }
+        .intro-panel::before { content:"";position:absolute;width:340px;height:340px;border-radius:50%;left:-130px;top:-190px;background:rgba(212,175,55,.12);filter:blur(65px);animation:introGlow 7s ease-in-out infinite alternate;pointer-events:none; }
+        .intro-kicker { color:#d9b94e;letter-spacing:3px;font-size:.72rem;font-weight:900;margin-bottom:10px; }
+        .intro-panel h1 { position:relative;font-size:clamp(1.8rem,5vw,3rem);line-height:1.35;font-weight:950;background:linear-gradient(100deg,#fff 15%,#f4d77a 55%,#b8860b);background-clip:text;-webkit-background-clip:text;color:transparent;text-shadow:0 8px 30px rgba(212,175,55,.12); }
+        .intro-lead { max-width:680px;color:rgba(255,255,255,.72);margin-top:10px;line-height:2;font-size:clamp(.92rem,2vw,1.05rem); }
+        .intro-actions { display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:22px 0 26px; }
+        .intro-cta { display:inline-flex;align-items:center;gap:12px;padding:12px 20px;border-radius:14px;text-decoration:none;color:#111;font-weight:900;background:linear-gradient(120deg,#f4d77a,#b8860b);box-shadow:0 8px 30px rgba(212,175,55,.22);transition:transform .25s,box-shadow .25s; }
+        .intro-cta:hover { transform:translateY(-3px);box-shadow:0 12px 38px rgba(212,175,55,.4); }
+        .intro-cta span {font-size:1.3rem}
+        .intro-note {color:rgba(255,255,255,.5);font-size:.82rem}
+        .intro-video {max-width:680px;margin:0 auto;position:relative}
+        .video-caption {display:flex;align-items:center;gap:9px;color:#f4d77a;font-weight:800;margin-bottom:10px;font-size:.9rem}
+        .video-dot {width:8px;height:8px;border-radius:50%;background:#d4af37;box-shadow:0 0 12px #d4af37}
+        .video-frame {position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:18px;border:1px solid rgba(212,175,55,.32);background:#090909;box-shadow:0 15px 40px rgba(0,0,0,.38)}
+        .video-frame iframe,.video-frame video {position:absolute;inset:0;width:100%;height:100%;border:0;z-index:1;object-fit:cover}
+        .video-placeholder {position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;background:radial-gradient(circle at center,rgba(212,175,55,.13),rgba(5,5,8,.97));color:#fff;text-align:center;pointer-events:none}
+        .video-placeholder small {color:rgba(255,255,255,.55);font-size:.75rem}
+        .play-symbol {width:48px;height:48px;border:1px solid #d4af37;border-radius:50%;display:grid;place-items:center;color:#f4d77a;padding-left:3px;box-shadow:0 0 24px rgba(212,175,55,.25)}
+        .design-gallery {display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:12px}
+        .gallery-empty {grid-column:1/-1;color:var(--text-muted);padding:14px;border:1px dashed rgba(212,175,55,.25);border-radius:12px;text-align:center;line-height:1.9}
+        .gallery-design img {width:100%;height:86px;object-fit:contain;display:block}
+        .gallery-design span {display:block;margin-top:7px;font-size:.82rem}
+        .gallery-design {min-width:0;min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:9px 7px}
+        .gallery-design img {width:66px;height:66px;object-fit:contain;filter:drop-shadow(0 5px 9px rgba(0,0,0,.35));transition:transform .25s}
+        .gallery-design:hover img {transform:scale(1.12) rotate(-4deg)}
+        .gallery-design span {font-size:.78rem}
+        .particle {box-shadow:0 0 8px rgba(244,215,122,.35)}
+        .header {scroll-margin-top:20px}
+        @keyframes introGlow {from{transform:translate(0,0) scale(.9);opacity:.5}to{transform:translate(70px,55px) scale(1.15);opacity:1}}
+        @media(max-width:600px) {
+            .intro-panel {padding:22px 17px}
+            .intro-actions {align-items:flex-start;flex-direction:column}
+            .design-gallery {grid-template-columns:repeat(3,minmax(0,1fr))}
+            .gallery-design {min-height:100px}
+            .gallery-design img {width:56px;height:56px}
+        }
+
+
+        /* ===== Premium studio refinement ===== */
+        :root {
+            --primary:#e3c46b;
+            --primary-glow:rgba(227,196,107,.28);
+            --glass-bg:rgba(15,16,20,.78);
+            --glass-border:rgba(227,196,107,.15);
+        }
+        body {
+            background:
+              radial-gradient(ellipse at 50% -15%,rgba(188,148,44,.13),transparent 42%),
+              radial-gradient(ellipse at 100% 55%,rgba(72,57,24,.10),transparent 34%),
+              #07080b;
+        }
+        .ambient-bg {
+            opacity:.7;
+            background:
+              linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),
+              linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px);
+            background-size:46px 46px;
+            mask-image:linear-gradient(to bottom,black,transparent 88%);
+        }
+        .container {max-width:1120px;padding-left:clamp(14px,3vw,30px);padding-right:clamp(14px,3vw,30px)}
+        .header {padding:24px 0 10px}
+        .brand-mark {display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:12px}
+        .brand-mark-icon {width:30px;height:30px;border:1px solid rgba(227,196,107,.65);border-radius:9px;display:grid;place-items:center;color:#f2d987;font-weight:1000;font-family:Georgia,serif;box-shadow:0 0 22px rgba(227,196,107,.15)}
+        .brand-mark-line {width:35px;height:1px;background:linear-gradient(90deg,transparent,#b99542)}
+        .brand-mark-caption {font-size:.63rem;letter-spacing:3px;color:rgba(227,196,107,.68);font-weight:800}
+        .brand-name {letter-spacing:-1px;text-shadow:0 0 35px rgba(227,196,107,.18)}
+        .subtitle {color:rgba(255,255,255,.55);letter-spacing:.2px}
+        .workflow-strip {display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,20px);padding:14px 18px;margin:10px auto 22px;max-width:730px;border:1px solid rgba(227,196,107,.13);border-radius:18px;background:rgba(255,255,255,.025);backdrop-filter:blur(16px)}
+        .workflow-step {display:flex;align-items:center;gap:8px;color:rgba(255,255,255,.38);font-size:.8rem;white-space:nowrap}
+        .workflow-step span {width:27px;height:27px;border:1px solid rgba(255,255,255,.14);border-radius:50%;display:grid;place-items:center;font-size:.65rem;font-weight:900}
+        .workflow-step.active {color:#f4d77a}
+        .workflow-step.active span {background:rgba(227,196,107,.13);border-color:#c7a64e;box-shadow:0 0 18px rgba(227,196,107,.15)}
+        .workflow-strip>i {width:clamp(12px,4vw,44px);height:1px;background:linear-gradient(90deg,rgba(227,196,107,.35),rgba(255,255,255,.08))}
+        .glass-card {
+            border:1px solid rgba(227,196,107,.13);
+            background:linear-gradient(145deg,rgba(23,24,29,.88),rgba(11,12,16,.88));
+            box-shadow:0 18px 55px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.035);
+            transition:border-color .25s,transform .25s,box-shadow .25s;
+        }
+        .glass-card:hover {border-color:rgba(227,196,107,.24);box-shadow:0 22px 65px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.045)}
+        .section-title {display:flex;align-items:center;gap:10px;color:#f5e6b7;letter-spacing:.1px}
+        .section-title::after {content:"";height:1px;flex:1;background:linear-gradient(90deg,rgba(227,196,107,.2),transparent)}
+        .tshirt-showcase {
+            border:1px solid rgba(227,196,107,.13);
+            background:
+              radial-gradient(ellipse at 50% 45%,rgba(227,196,107,.085),transparent 58%),
+              linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.012));
+            box-shadow:inset 0 0 55px rgba(0,0,0,.25);
+        }
+        .tshirt-base {filter:drop-shadow(0 14px 18px rgba(0,0,0,.16))}
+        .studio-toolbar {gap:10px}
+        .tool-chip,.size-btn,.gallery-design,.intro-cta,.submit-btn {transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease,background .2s ease}
+        .tool-chip:hover,.size-btn:hover,.gallery-design:hover {transform:translateY(-2px);border-color:rgba(227,196,107,.6);box-shadow:0 9px 22px rgba(0,0,0,.22)}
+        .size-btn {cursor:pointer;background:rgba(255,255,255,.035);color:rgba(255,255,255,.82);font:inherit;appearance:none;-webkit-appearance:none}
+        .size-btn.active {background:linear-gradient(135deg,#f2d987,#b58b2f);color:#17130a;border-color:#f2d987;box-shadow:0 7px 22px rgba(227,196,107,.2)}
+        .gallery-design {border:1px solid rgba(227,196,107,.13);background:rgba(255,255,255,.025);border-radius:16px}
+        .gallery-design:focus-visible,.tool-chip:focus-visible,.size-btn:focus-visible,.intro-cta:focus-visible {outline:2px solid #f2d987;outline-offset:3px}
+        .invoice-box {border:1px solid rgba(227,196,107,.14);background:linear-gradient(145deg,rgba(227,196,107,.045),rgba(255,255,255,.018))}
+        .invoice-total {border-top:1px solid rgba(227,196,107,.2)}
+        .submit-btn {background:linear-gradient(115deg,#f4dd9a,#c29a3e 55%,#9b7424);color:#17130a;font-weight:950;box-shadow:0 12px 35px rgba(191,151,54,.2)}
+        .submit-btn:hover {transform:translateY(-3px);box-shadow:0 17px 40px rgba(191,151,54,.32)}
+        input:focus,select:focus,textarea:focus {border-color:rgba(227,196,107,.65)!important;box-shadow:0 0 0 3px rgba(227,196,107,.09)!important}
+        .intro-panel {border:1px solid rgba(227,196,107,.22);background:linear-gradient(135deg,rgba(34,29,18,.72),rgba(15,16,20,.86) 55%,rgba(17,17,20,.9))}
+        .intro-panel::after {content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:linear-gradient(110deg,transparent 20%,rgba(255,255,255,.035) 48%,transparent 72%);transform:translateX(-110%);animation:panelShine 9s ease-in-out infinite}
+        @keyframes panelShine {0%,65%{transform:translateX(-110%)}85%,100%{transform:translateX(110%)}}
+        .video-frame {box-shadow:0 20px 55px rgba(0,0,0,.42),0 0 0 5px rgba(227,196,107,.025)}
+        .video-frame video {background:#050508}
+        .sticker-item.selected .sticker-controls {opacity:1;transform:scale(1)}
+        .sticker-item {max-width:90%;max-height:90%}
+        .hint-box {border-color:rgba(227,196,107,.11);background:rgba(227,196,107,.035)}
+        .toast {backdrop-filter:blur(15px)}
+        .sticker-item {touch-action:none;user-select:none}
+        .sticker-item img {pointer-events:none;user-select:none}
+        .sticker-item.selected {outline:1px solid rgba(227,196,107,.9);outline-offset:2px;filter:drop-shadow(0 0 12px rgba(227,196,107,.24))}
+        .sticker-controls {backdrop-filter:blur(10px)}
+        @media(max-width:600px) {
+            .workflow-strip {gap:6px;padding:11px 8px}
+            .workflow-step {gap:5px;font-size:.68rem}
+            .workflow-step span {width:23px;height:23px}
+            .workflow-strip>i {width:10px}
+            .brand-mark-caption {letter-spacing:2px}
+            .glass-card {margin-bottom:16px}
+        }
+        @media(prefers-reduced-motion:reduce) {
+            .intro-panel::after {animation:none}
+            .glass-card:hover,.tool-chip:hover,.size-btn:hover,.gallery-design:hover,.submit-btn:hover {transform:none}
+        }
+
+        /* دکمه ثبت سفارش: برجسته و واضح */
+        .submit-wrapper {display:flex;justify-content:center;margin:30px auto 55px;position:relative}
+        .submit-btn {
+            min-width:min(100%,420px);padding:20px 34px;font-size:1.18rem;letter-spacing:.1px;
+            border:1px solid rgba(255,235,170,.75);border-radius:18px;
+            background:linear-gradient(115deg,#fff0b5 0%,#e6bd57 42%,#a97816 100%);
+            box-shadow:0 0 0 5px rgba(227,196,107,.08),0 14px 45px rgba(191,151,54,.38),inset 0 1px 0 rgba(255,255,255,.65);
+            animation:orderPulse 2.8s ease-in-out infinite;
+        }
+        .submit-btn::after {content:"";display:inline-block;width:8px;height:8px;margin-right:12px;border-radius:50%;background:#1b1608;box-shadow:0 0 0 5px rgba(27,22,8,.10);vertical-align:middle}
+        .submit-btn:hover {filter:brightness(1.08);transform:translateY(-4px) scale(1.015);box-shadow:0 0 0 7px rgba(227,196,107,.10),0 20px 55px rgba(191,151,54,.5)}
+        @keyframes orderPulse {0%,100%{box-shadow:0 0 0 5px rgba(227,196,107,.07),0 14px 42px rgba(191,151,54,.30)}50%{box-shadow:0 0 0 9px rgba(227,196,107,.10),0 16px 52px rgba(191,151,54,.46)}}
+        @media(prefers-reduced-motion:reduce){.submit-btn{animation:none}}
+        @media(max-width:600px) { .glass-card{padding:20px 16px;border-radius:24px} .submit-btn{padding:17px 26px;font-size:1.05rem;width:100%} }
+        @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; } }
+
+    </style>
+</head>
+<body>
+
+    <div class="ambient-bg"></div>
+    <div class="particles" id="particles"></div>
+
+    <div class="loading-overlay" id="loading">
+        <div class="loader"></div>
+        <div style="color: var(--primary); font-weight: 700;">در حال آماده‌سازی سفارش و تصویر...</div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <div class="confetti-container" id="confetti"></div>
+
+    <div class="container">
+        <section class="intro-panel glass-card" id="intro-panel" aria-labelledby="intro-title">
+            <div class="intro-kicker">CHOQAMODERN • CUSTOM PRINT STUDIO</div>
+            <h1 id="intro-title">لباس تو، امضای توئه.</h1>
+            <p class="intro-lead">طرح دلخواهت رو انتخاب کن، روی تی‌شرت بچین، اندازه‌اش رو تنظیم کن و قبل از ثبت سفارش، نتیجه رو زنده ببین.</p>
+            <div class="intro-actions">
+                <a class="intro-cta" href="#studio-start">ورود به استودیوی طراحی <span>←</span></a>
+                <span class="intro-note">پیش‌نمایش و محاسبه قیمت در لحظه</span>
+            </div>
+            <div class="intro-video">
+                <div class="video-caption"><span class="video-dot"></span> راهنمای استفاده از استودیو</div>
+                <div class="video-frame">
+                    
+                    <video id="intro-video-player" title="ویدیوی معرفی فروشگاه چوقامدرن"
+                           autoplay muted loop playsinline controls preload="metadata">
+                        <source src="https://yourimageshare.com/ib/PZVkAeyO7I.mp4" type="video/mp4">
+                        مرورگر شما از پخش ویدیو پشتیبانی نمی‌کند.
+                    </video>
+                </div>
+            </div>
+        </section>
+        <div id="studio-start" class="header">
+            <div class="brand-mark"><span class="brand-mark-icon">C</span><span class="brand-mark-line"></span><span class="brand-mark-caption">CUSTOM WEAR LAB</span></div>
+            <h1 class="brand-name" id="brand-typing"></h1>
+            <p class="subtitle">طراحی اختصاصی پوشاک؛ از ایده تا چاپ</p>
+        </div>
+        <nav class="workflow-strip" aria-label="مراحل ثبت سفارش">
+            <div class="workflow-step active"><span>01</span><b>طراحی</b></div>
+            <i></i><div class="workflow-step"><span>02</span><b>مشخصات</b></div>
+            <i></i><div class="workflow-step"><span>03</span><b>فاکتور</b></div>
+            <i></i><div class="workflow-step"><span>04</span><b>ثبت سفارش</b></div>
+        </nav>
+
+        
+        <div class="glass-card" id="studio-workspace">
+            <div class="section-title">پیش‌نمایش زنده تی‌شرت واقعی</div>
+            
+            <div class="tshirt-showcase" id="tshirt-showcase">
+                
+                <img alt="پیش‌نمایش عکس واقعی تی‌شرت" class="tshirt-base" id="tshirt-base">
+                
+                <div class="sticker-layer" id="sticker-layer"></div>
+            </div>
+
+            
+             <div class="studio-toolbar">
+                <button type="button" class="tool-chip active" id="view-front">نمای جلو</button>
+                <button type="button" class="tool-chip" id="view-back">نمای پشت</button>
+                <button type="button" class="tool-chip" id="view-side">نمای کناره / کنار آستین</button>
+                <button type="button" class="tool-chip" id="reset-design">بازنشانی طرح‌ها</button>
+             </div>
+
+        </div>
+
+        
+        <div class="glass-card">
+            <div class="section-title">گالری طرح‌ها و آپلود تصویر</div>
+            
+            <div class="upload-zone" id="upload-zone" >
+                <span class="upload-icon"><span aria-hidden="true">＋</span></span>
+                <div class="upload-text">کلیک کنید یا تصاویر را اینجا رها کنید</div>
+                <div class="upload-counter" id="upload-counter">۰ از ۱۵ تصویر</div>
+            </div>
+            <input type="file" id="file-input" accept="image/*" multiple>
+            <div class="previews-container" id="previews"></div>
+        </div>
+
+        
+        <div class="glass-card">
+            <div class="section-title">مشخصات تی‌شرت و چاپ</div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="shirt-color">رنگ تی‌شرت</label>
+                    <select id="shirt-color">
+                        <option value="navy">آبی تیره (سرمه‌ای)</option>
+                        <option value="mocha">موکایی</option>
+                        <option value="green">سبز تیره</option>
+                        <option value="brown">قهوه‌ای</option>
+                        <option value="black">مشکی</option>
+                        <option value="red">قرمز</option>
+                        <option value="white">سفید</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="fabric">جنس پارچه</label>
+                    <select id="fabric">
+                        <option value="cotton">نخی پنبه‌ای</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="print-place">محل چاپ</label>
+                    <select id="print-place">
+                        <option value="front">جلوی تی‌شرت</option>
+                        <option value="back">پشت تی‌شرت</option>
+                        <option value="side">کناره تی‌شرت (نزدیک آستین)</option>
+                        <option value="both">جلو و پشت</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="quantity">تعداد سفارش</label>
+                    <input type="number" id="quantity" min="1" max="100" value="1">
+                </div>
+            </div>
+            <div class="gallery-wrap">
+                <div class="gallery-heading">طرح‌های آماده</div>
+                <div class="design-gallery" id="design-gallery"></div>
+                
+            </div>
+            
+        </div>
+        
+        
+        <div class="glass-card">
+            <div class="section-title">انتخاب سایز و مشاهده فاکتور</div>
+            
+            <div class="size-selector" id="size-selector">
+                <button type="button" class="size-btn" data-size="S">S</button>
+                <button type="button" class="size-btn" data-size="M">M</button>
+                <button type="button" class="size-btn active" data-size="L">L</button>
+                <button type="button" class="size-btn" data-size="XL">XL</button>
+                <button type="button" class="size-btn" data-size="XXL">XXL</button>
+                <button type="button" class="size-btn" data-size="3XL">3XL</button>
+                <button type="button" class="size-btn" data-size="4XL">4XL</button>
+            </div>
+
+            <div class="invoice-box">
+                <div class="invoice-row">
+                    <span>قیمت پایه تی‌شرت</span>
+                    <span class="price-tag" id="inv-base">۱,۷۹۷,۰۰۰ تومان</span>
+                </div>
+                <div class="invoice-row discount">
+                    <span>تخفیف ویژه چوقامدرن</span>
+                    <span class="price-tag" id="inv-discount">- ۳۰۰,۰۰۰ تومان</span>
+                </div>
+                <div class="invoice-row extra" id="inv-size-row" style="display: none;">
+                    <span>هزینه افزایش سایز</span>
+                    <span class="price-tag" id="inv-size-cost">۰ تومان</span>
+                </div>
+                <div class="invoice-row extra" id="inv-sticker-row" style="display: none;">
+                    <span>هزینه برچسب اضافی</span>
+                    <span class="price-tag" id="inv-sticker-cost">۰ تومان</span>
+                </div>
+                <div class="invoice-divider"></div>
+                <div class="invoice-total">
+                    <span>مبلغ قابل پرداخت</span>
+                    <span class="price-tag" id="inv-total" style="color: var(--success);">۱,۴۹۷,۰۰۰ تومان</span>
+                </div>
+            </div>
+        </div>
+
+        
+        <div class="glass-card">
+            <div class="section-title">اطلاعات ارسال سفارش</div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>نام و نام خانوادگی *</label>
+                    <input type="text" id="fullname" placeholder="مثال: علی احمدی">
+                </div>
+                <div class="form-group">
+                    <label>شماره تماس *</label>
+                    <input type="tel" id="phone" placeholder="مثال: 09121234567">
+                </div>
+                <div class="form-group">
+                    <label>شماره واتساپ</label>
+                    <input type="tel" id="whatsapp" placeholder="اگر متفاوت است">
+                </div>
+                <div class="form-group">
+                    <label>ایمیل (اختیاری)</label>
+                    <input type="email" id="email" placeholder="example@mail.com">
+                </div>
+                <div class="form-group full">
+                    <label>آدرس کامل پستی *</label>
+                    <textarea id="address" rows="3" placeholder="استان، شهر، خیابان، پلاک، واحد..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label>کد پستی</label>
+                    <input type="text" id="postalcode" placeholder="مثال: 1234567890">
+                </div>
+                
+                <div class="form-group full">
+                    <label>توضیحات تکمیلی</label>
+                    <textarea id="notes" rows="2" placeholder="هر نکته خاصی که باید بدانیم..."></textarea>
+                </div>
+            </div>
+        </div>
+
+        
+        <div class="glass-card" id="orders-panel">
+            <div class="section-title">مدیریت سفارش‌های این مرورگر</div>
+            <div class="orders-actions">
+                <button type="button" class="tool-chip" id="show-orders">نمایش سفارش‌ها</button>
+                <button type="button" class="tool-chip" id="export-orders">خروجی JSON سفارش‌ها</button>
+            </div>
+            <div id="orders-list" class="orders-list" hidden></div>
+            
+        </div>
+        
+        
+        <div class="submit-wrapper" id="submit-wrapper">
+            <button class="submit-btn">
+                ثبت نهایی و ارسال به واتساپ
+            </button>
+        </div>
+    </div>
+
+
+
+    <div id="splash-screen" style="
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: linear-gradient(135deg, #050508 0%, #0a0a1a 50%, #050508 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        transition: opacity 0.8s ease, visibility 0.8s ease;
+        overflow: hidden;
+    ">
+        
+        <div style="
+            position: absolute;
+            inset: 0;
+            background: 
+                radial-gradient(circle at 30% 40%, rgba(212, 175, 55, 0.15) 0%, transparent 50%),
+                radial-gradient(circle at 70% 60%, rgba(212, 175, 55, 0.1) 0%, transparent 50%);
+            animation: splashPulse 3s ease-in-out infinite alternate;
+        "></div>
+
+        
+        <div aria-label="چوقامدرن" style="
+            position:relative;width:112px;height:112px;margin-bottom:30px;
+            display:grid;place-items:center;border:1px solid rgba(212,175,55,.55);
+            border-radius:30px;color:#f4d77a;font:900 42px Georgia,serif;
+            letter-spacing:-4px;text-shadow:0 0 28px rgba(212,175,55,.55);
+            box-shadow:0 0 55px rgba(212,175,55,.14),inset 0 0 28px rgba(212,175,55,.08);
+            animation:iconFloat 2.8s ease-in-out infinite;
+        ">CM</div>
+
+        
+        <div style="
+            position: relative;
+            text-align: center;
+            padding: 0 20px;
+        ">
+            <div id="splash-text" style="
+                font-size: clamp(1.2rem, 4vw, 1.8rem);
+                font-weight: 700;
+                color: #fff;
+                margin-bottom: 15px;
+                min-height: 2.5em;
+                text-shadow: 0 0 20px rgba(212, 175, 55, 0.5);
+            "></div>
+            
+            
+            <div style="
+                font-size: 0.9rem;
+                color: rgba(255, 255, 255, 0.5);
+                opacity: 0;
+                animation: fadeIn 1s 2s forwards;
+            ">لطفاً صبر کنید...</div>
+        </div>
+
+        
+        <div style="
+            position: relative;
+            width: 200px;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            margin-top: 30px;
+            overflow: hidden;
+        ">
+            <div style="
+                position: absolute;
+                top: 0;
+                left: 0;
+                height: 100%;
+                width: 0%;
