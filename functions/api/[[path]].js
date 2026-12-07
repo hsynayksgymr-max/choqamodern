@@ -102,7 +102,7 @@ async function publicApi(path,req,env){
   if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");
   if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");
   if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");
-  const phone=String(b.phone||"").replace(/\\D/g,"");
+  const phone=String(b.phone||"").replace(/\D/g,"");
   if(phone.length>=10){
    const phoneHash=await hash(phone),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,phoneHash).first();
    if(Number(uses?.n||0)>=Number(c.per_customer_limit||1))return fail("سقف استفاده این کد برای این شماره تکمیل شده است");
