@@ -66,16 +66,19 @@ async function authApi(path,req,env){
  const current=await env.DB.prepare("SELECT attempts,locked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipHash).first();
  const now=Math.floor(Date.now()/1000);
  if(current?.locked_until>now)return fail("تعداد تلاش‌ها زیاد بوده؛ ۱۵ دقیقه دیگر دوباره امتحان کن.",429);
+ const pepper=env.ADMIN_PASSWORD_PEPPER;
+ if(typeof pepper!=="string"||pepper.length<64)return fail("Secret امنیتی ADMIN_PASSWORD_PEPPER در تنظیمات Production Worker ثبت نشده یا کوتاه است.",503);
  let auth=await setting(env.DB,"admin_auth",null);
- if(!auth){
-  if(!env.ADMIN_INITIAL_PASSWORD)return fail("رمز اولیه مدیر هنوز در تنظیمات Worker ثبت نشده است.",503);
+ if(!auth||auth.algorithm!=="hmac-sha256-pepper-v1"){
+  // Bootstrap or migrate a legacy PBKDF2 record using the one-time initial secret.
+  if(!env.ADMIN_INITIAL_PASSWORD)return fail("برای راه‌اندازی یا مهاجرت ورود مدیر، Secret با نام ADMIN_INITIAL_PASSWORD لازم است.",503);
   if(password!==env.ADMIN_INITIAL_PASSWORD){
    await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,1,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1,locked_until=CASE WHEN attempts+1>=5 THEN ? ELSE locked_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash,now+900).run();
    return fail("نام کاربری یا رمز عبور اشتباه است",401);
   }
-  auth=await createAdminAuth(password);await saveSetting(env.DB,"admin_auth",auth);
+  auth=await createAdminAuth(password,pepper);await saveSetting(env.DB,"admin_auth",auth);
  }else{
-  const valid=await checkAdminPassword(password,auth);
+  const valid=await checkAdminPassword(password,auth,pepper);
   if(!valid){
    await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,1,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1,locked_until=CASE WHEN attempts+1>=5 THEN ? ELSE locked_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash,now+900).run();
    return fail("نام کاربری یا رمز عبور اشتباه است",401);
@@ -148,11 +151,13 @@ async function adminApi(path,req,env){
  if(!["GET","HEAD"].includes(m)&&!sameOriginWriteRequest(req))return fail("درخواست مدیریتی از مبدأ نامعتبر رد شد.",403);
  if(path[0]==="auth"&&path[1]==="change-password"&&m==="POST"){
   const body=await req.json().catch(()=>({})),current=String(body.currentPassword||""),next=String(body.newPassword||"");
+  const pepper=env.ADMIN_PASSWORD_PEPPER;
+  if(typeof pepper!=="string"||pepper.length<64)return fail("Secret امنیتی ADMIN_PASSWORD_PEPPER در تنظیمات Production Worker ثبت نشده یا کوتاه است.",503);
   const auth=await setting(env.DB,"admin_auth",null);
-  if(!await checkAdminPassword(current,auth))return fail("رمز فعلی درست نیست",401);
+  if(!await checkAdminPassword(current,auth,pepper))return fail("رمز فعلی درست نیست",401);
   if(next.length<16||next.length>128)return fail("رمز جدید باید حداقل ۱۶ و حداکثر ۱۲۸ نویسه باشد.");
   if(next===current)return fail("رمز جدید باید با رمز فعلی متفاوت باشد.");
-  await saveSetting(env.DB,"admin_auth",await createAdminAuth(next));
+  await saveSetting(env.DB,"admin_auth",await createAdminAuth(next,pepper));
   await env.DB.prepare("DELETE FROM admin_sessions").run();
   await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("admin","password_changed",JSON.stringify({changedAt:new Date().toISOString()})).run();
   return new Response(JSON.stringify({ok:true,message:"رمز تغییر کرد؛ با رمز جدید دوباره وارد شو."}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie("",0)}});
