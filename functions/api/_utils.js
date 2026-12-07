@@ -32,7 +32,7 @@ async function createAdminSession(auth){
 async function verifyAdminSession(request,db){
  try{
   const cookies=request.headers.get("Cookie")||"";
-  const token=(cookies.match(/(?:^|;\\s*)cm_admin_session=([^;]+)/)||[])[1];
+  const token=(cookies.match(/(?:^|;\s*)cm_admin_session=([^;]+)/)||[])[1];
   if(!token)return false;
   const [expText,nonce,signature]=token.split(".");
   const expires=Number(expText);if(!Number.isFinite(expires)||expires<Date.now()||!nonce||!signature)return false;
