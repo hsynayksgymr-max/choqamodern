@@ -1069,6 +1069,66 @@
         #maintenance-gate{position:fixed;inset:0;z-index:200000;background:rgba(5,5,8,.97);display:none;place-items:center;padding:24px;text-align:center}
         #maintenance-gate.active{display:grid}#maintenance-gate .gate-card{max-width:560px;border:1px solid rgba(227,196,107,.3);border-radius:24px;padding:34px;background:#151515}
         #maintenance-gate h2{color:#f1d78f}
+
+
+/* ===== Unified black & gold controls ===== */
+:root { color-scheme: dark; }
+input, select, textarea { color-scheme: dark; accent-color: #d9b653; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+select, textarea {
+  background-color: #0b0c10;
+  color: #f5e9c8;
+  border-color: rgba(227,196,107,.30);
+}
+input::placeholder, textarea::placeholder { color: rgba(245,233,200,.43); opacity: 1; }
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: 42px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23d9b653' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: left 15px center;
+  background-size: 15px;
+}
+select option, select optgroup { background: #17140f; color: #f5e9c8; }
+select[multiple], select[size] {
+  appearance: auto;
+  -webkit-appearance: auto;
+  padding: 10px;
+  background-image: none;
+}
+input[type="number"] { color-scheme: dark; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  opacity: 1;
+  filter: sepia(.9) saturate(1.8) hue-rotate(5deg);
+}
+input[type="checkbox"], input[type="radio"] { accent-color: #d4af37; }
+input[type="range"] { accent-color: #d4af37; }
+input[type="file"]::file-selector-button {
+  margin-inline-end: 10px;
+  padding: 8px 12px;
+  border: 1px solid rgba(227,196,107,.42);
+  border-radius: 9px;
+  background: linear-gradient(120deg,#282319,#17140f);
+  color: #f4d77a;
+  font: inherit;
+  cursor: pointer;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: #d9b653 !important;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(217,182,83,.13) !important;
+}
+button:focus-visible, a:focus-visible {
+  outline: 2px solid rgba(217,182,83,.82);
+  outline-offset: 3px;
+}
+input:disabled, select:disabled, textarea:disabled {
+  opacity: .58;
+  cursor: not-allowed;
+}
+
 </style>
 
     \n
