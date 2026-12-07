@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#050508">
     <title>چوقامدرن | طراحی تی‌شرت سفارشی</title>
     
@@ -1524,9 +1524,12 @@ async function makeComposite(view=state.view){
   }
   return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("ساخت تصویر PNG ناموفق بود")),"image/png"));
 }
+function toLatinDigits(value){
+  return String(value||"").replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632));
+}
 function customerData(){
-  const fullname=$("fullname").value.trim(),phone=$("phone").value.trim(),address=$("address").value.trim();
-  const email=$("email").value.trim(),postalcode=$("postalcode").value.trim(),notes=$("notes").value.trim();
+  const fullname=$("fullname").value.trim(),phone=toLatinDigits($("phone").value.trim()),address=$("address").value.trim();
+  const email=$("email").value.trim(),postalcode=toLatinDigits($("postalcode").value.trim()),notes=$("notes").value.trim();
   if(fullname.length<3)throw new Error("نام و نام خانوادگی را کامل وارد کنید");
   const digits=phone.replace(/[^\d]/g,"");
   if(digits.length<10||digits.length>15)throw new Error("شماره تماس معتبر وارد کنید");
