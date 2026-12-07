@@ -45,3 +45,11 @@ INSERT OR IGNORE INTO settings(key,value_json) VALUES
 CREATE TABLE IF NOT EXISTS presence(visitor_id TEXT PRIMARY KEY,last_seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,target_id TEXT,details_json TEXT,created_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 CREATE TABLE IF NOT EXISTS backup_runs(token TEXT PRIMARY KEY,statuses_json TEXT NOT NULL,order_ids_json TEXT NOT NULL DEFAULT '[]',created_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')),used INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS order_asset_chunks (
+ asset_id INTEGER NOT NULL REFERENCES order_assets(id) ON DELETE CASCADE,
+ chunk_index INTEGER NOT NULL,
+ chunk_data BLOB NOT NULL,
+ PRIMARY KEY(asset_id,chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_asset_chunks_asset ON order_asset_chunks(asset_id,chunk_index);
