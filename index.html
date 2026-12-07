@@ -1362,7 +1362,8 @@ function addArtwork(src,name="طرح",side=state.view){
   <button type="button" class="sticker-btn btn-resize" title="بزرگ‌تر">↗</button>
   <button type="button" class="sticker-btn btn-shrink" title="کوچک‌تر">↙</button>
   <button type="button" class="sticker-btn btn-rotate" title="چرخش">↻</button>
-  <button type="button" class="sticker-btn btn-delete" title="حذف">×</button></div>`;
+  <button type="button" class="sticker-btn btn-delete" title="حذف">×</button></div>
+  <button type="button" class="sticker-resize-handle" aria-label="کشیدن برای تغییر نرم اندازه برچسب" title="برای بزرگ یا کوچک کردن، بکشید">↘</button>`;
   const artworkImg=el.querySelector("img");
   artworkImg.onerror=()=>{toast("بارگذاری این برچسب ناموفق بود؛ لینک مستقیم تصویر را بررسی کن","error");removeArtwork(id);};
   shirtLayer.appendChild(el);
@@ -1384,6 +1385,7 @@ function addArtwork(src,name="طرح",side=state.view){
   };
   artworkImg.src=src;
   el.addEventListener("pointerdown",e=>startDrag(e,item,el));
+  el.querySelector(".sticker-resize-handle").addEventListener("pointerdown",e=>startResize(e,item,el));
   el.querySelector(".btn-delete").addEventListener("click",e=>{e.stopPropagation();removeArtwork(id);});
   el.querySelector(".btn-resize").addEventListener("click",e=>{e.stopPropagation();resizeArtwork(item,el,1.15);});
   el.querySelector(".btn-shrink").addEventListener("click",e=>{e.stopPropagation();resizeArtwork(item,el,0.87);});
@@ -1396,6 +1398,51 @@ function applyArtwork(el,item){
   el.style.transformOrigin="center center";
   el.style.width=item.w+"px";el.style.height=item.h+"px";
   el.style.left=item.x+"px";el.style.top=item.y+"px";
+}
+function startResize(e,item,el){
+  if(e.button!==undefined&&e.button!==0)return;
+  e.preventDefault();e.stopPropagation();
+  state.selected=item.id;
+  document.querySelectorAll(".sticker-item").forEach(x=>x.classList.toggle("selected",x===el));
+  const pointer=e.currentTarget;
+  const startX=e.clientX,startY=e.clientY;
+  const startW=item.w,startH=item.h,startXPos=item.x,startYPos=item.y;
+  const centerX=startXPos+startW/2,centerY=startYPos+startH/2;
+  const aspect=Math.max(.05,startW/Math.max(1,startH));
+  const angle=(Number(item.rotation)||0)*Math.PI/180;
+  let frame=0;
+  try{pointer.setPointerCapture(e.pointerId);}catch(_){}
+  const move=ev=>{
+    const dx=ev.clientX-startX,dy=ev.clientY-startY;
+    const localX=dx*Math.cos(angle)+dy*Math.sin(angle);
+    const localY=-dx*Math.sin(angle)+dy*Math.cos(angle);
+    const delta=(localX*aspect+localY)/(aspect*aspect+1);
+    const layer=shirtLayer.getBoundingClientRect();
+    const maxH=Math.max(24,Math.min(layer.height*.86,layer.width*.86/aspect));
+    const minH=Math.min(24,maxH);
+    const nextH=Math.max(minH,Math.min(maxH,startH+delta));
+    const nextW=nextH*aspect;
+    item.w=nextW;item.h=nextH;
+    item.x=centerX-nextW/2;item.y=centerY-nextH/2;
+    constrain(el,item.x,item.y,item.w,item.h);
+    item.w=parseFloat(el.style.width)||nextW;
+    item.h=parseFloat(el.style.height)||nextH;
+    item.x=parseFloat(el.style.left)||0;
+    item.y=parseFloat(el.style.top)||0;
+    applyArtwork(el,item);
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;invoice();});
+  };
+  const finish=()=>{
+    pointer.removeEventListener("pointermove",move);
+    pointer.removeEventListener("pointerup",finish);
+    pointer.removeEventListener("pointercancel",finish);
+    pointer.removeEventListener("lostpointercapture",finish);
+    if(frame){cancelAnimationFrame(frame);frame=0;invoice();}
+  };
+  pointer.addEventListener("pointermove",move);
+  pointer.addEventListener("pointerup",finish);
+  pointer.addEventListener("pointercancel",finish);
+  pointer.addEventListener("lostpointercapture",finish);
 }
 function startDrag(e,item,el){
   if(e.target.closest("button"))return;
