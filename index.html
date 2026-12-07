@@ -1294,13 +1294,14 @@ function loadImageForCanvas(url){
 }
 async function makeComposite(view=state.view){
   const shirtVariant=TSHIRT_IMAGES[state.color]||{};
-  // برای زاویه‌های تکمیل‌نشده از نمای جلو استفاده می‌شود.
   const shirtUrl=String(shirtVariant[view]||shirtVariant.front||"").trim();
   if(!shirtUrl)throw new Error("برای این رنگ هنوز تصویر نمای جلو ثبت نشده است.");
-  const canvas=document.createElement("canvas");canvas.width=900;canvas.height=900;
+  const shirt=await loadImageForCanvas(shirtUrl);
+  const canvas=document.createElement("canvas");
+  canvas.width=shirt.naturalWidth||shirt.width;
+  canvas.height=shirt.naturalHeight||shirt.height;
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas در دسترس نیست");
   ctx.fillStyle="#f7f7f5";ctx.fillRect(0,0,canvas.width,canvas.height);
-  const shirt=await loadImageForCanvas(shirtUrl);
   ctx.drawImage(shirt,0,0,canvas.width,canvas.height);
   const rect=shirtLayer.getBoundingClientRect(),sx=canvas.width/rect.width,sy=canvas.height/rect.height;
   const list=state.artworks.filter(a=>a.side===view);
@@ -1310,7 +1311,7 @@ async function makeComposite(view=state.view){
     ctx.save();ctx.translate(x+w/2,y+h/2);ctx.rotate(a.rotation*Math.PI/180);
     ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore();
   }
-  return canvas.toDataURL("image/jpeg",0.84);
+  return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("ساخت تصویر PNG ناموفق بود")),"image/png"));
 }
 function customerData(){
   const fullname=$("fullname").value.trim(),phone=$("phone").value.trim(),address=$("address").value.trim();
@@ -1340,7 +1341,7 @@ async function submitOrder(){
   $("loading").classList.add("active");
   try{
     const form=new FormData();
-    for(const view of ['front','back','side']){const image=await makeComposite(view);form.append('shirt_'+view,await canvasDataUrlToBlob(image),`shirt-${view}.jpg`);}
+    for(const view of ['front','back','side']){const image=await makeComposite(view);form.append('shirt_'+view,image,`shirt-${view}.png`);}
     const artworks=state.artworks.map(a=>({name:a.name,side:a.side,x:a.x/Math.max(1,shirtLayer.clientWidth),y:a.y/Math.max(1,shirtLayer.clientHeight),w:a.w/Math.max(1,shirtLayer.clientWidth),h:a.h/Math.max(1,shirtLayer.clientHeight),baseArea:(a.baseArea||a.w*a.h)/Math.max(1,shirtLayer.clientWidth*shirtLayer.clientHeight),rotation:a.rotation,sourceUrl:/^https?:/i.test(a.src)?a.src:null}));
     for(let i=0;i<state.artworks.length;i++){
       const a=state.artworks[i];let blob;try{blob=await (await fetch(a.src)).blob();}catch(_){if(!/^https:\/\/s6\.uupload\.ir\//i.test(a.src))throw new Error(`فایل خام برچسب «${a.name}» قابل دریافت نیست؛ لطفاً آن را دوباره از گالری خود بارگذاری کنید.`);continue;}
