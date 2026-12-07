@@ -1,4 +1,4 @@
-import {json,fail,rid,setting,saveSetting,hash,b64,adminOK} from "./_utils.js";
+import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,adminCookie} from "./_utils.js";
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
 const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024;
@@ -18,6 +18,37 @@ async function loadAssetChunks(db,assetId){
 }
 
 async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return null;const r=await fetch(u.toString());if(!r.ok)return null;const blob=await r.blob();if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;return new File([blob],name,{type:blob.type})}
+async function authApi(path,req,env){
+ const method=req.method;
+ if(path==="me"&&method==="GET")return json({authenticated:await verifyAdminSession(req,env.DB),username:"admin"});
+ if(path==="logout"&&method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});
+ if(path!=="login"||method!=="POST")return fail("مسیر ورود پیدا نشد",404);
+ const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return fail("درخواست ورود معتبر نیست",403);
+ const body=await req.json().catch(()=>({})),username=String(body.username||""),password=String(body.password||"");
+ if(username!=="admin"||password.length<1)return fail("نام کاربری یا رمز عبور اشتباه است",401);
+ const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown");
+ const current=await env.DB.prepare("SELECT attempts,locked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipHash).first();
+ const now=Math.floor(Date.now()/1000);
+ if(current?.locked_until>now)return fail("تعداد تلاش‌ها زیاد بوده؛ ۱۵ دقیقه دیگر دوباره امتحان کن.",429);
+ let auth=await setting(env.DB,"admin_auth",null);
+ if(!auth){
+  if(!env.ADMIN_INITIAL_PASSWORD)return fail("رمز اولیه مدیر هنوز در تنظیمات Worker ثبت نشده است.",503);
+  if(password!==env.ADMIN_INITIAL_PASSWORD){
+   await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,1,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1,locked_until=CASE WHEN attempts+1>=5 THEN ? ELSE locked_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash,now+900).run();
+   return fail("نام کاربری یا رمز عبور اشتباه است",401);
+  }
+  auth=await createAdminAuth(password);await saveSetting(env.DB,"admin_auth",auth);
+ }else{
+  const valid=await checkAdminPassword(password,auth);
+  if(!valid){
+   await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,1,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1,locked_until=CASE WHEN attempts+1>=5 THEN ? ELSE locked_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash,now+900).run();
+   return fail("نام کاربری یا رمز عبور اشتباه است",401);
+  }
+ }
+ await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,0,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,locked_until=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash).run();
+ const session=await createAdminSession(auth);
+ return new Response(JSON.stringify({ok:true,username:"admin"}),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie(session.token)});
+}
 async function publicApi(path,req,env){
  if(path==="storefront"&&req.method==="GET"){const [maintenance,pricing,profile]=await Promise.all([setting(env.DB,"maintenance",{enabled:false}),setting(env.DB,"pricing",{}),setting(env.DB,"store_profile",{})]);return json({maintenance,pricing,profile:{title:profile.title||"چوقامدرن",bank_instructions:profile.bank_instructions||""}})}
  if(path==="presence"&&req.method==="GET"){const now=Math.floor(Date.now()/1000);await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
@@ -52,8 +83,18 @@ async function publicApi(path,req,env){
  return fail("مسیر عمومی پیدا نشد",404)
 }
 async function adminApi(path,req,env){
- if(!(await adminOK(req,env)))return fail("دسترسی مدیر تأیید نشد؛ Cloudflare Access را بررسی کنید",401);
+ if(!(await verifyAdminSession(req,env.DB)))return fail("برای انجام این کار ابتدا وارد پنل مدیریت شو.",401);
  const m=req.method;
+ if(path[0]==="auth"&&path[1]==="change-password"&&m==="POST"){
+  const body=await req.json().catch(()=>({})),current=String(body.currentPassword||""),next=String(body.newPassword||"");
+  const auth=await setting(env.DB,"admin_auth",null);
+  if(!await checkAdminPassword(current,auth))return fail("رمز فعلی درست نیست",401);
+  if(next.length<12||next.length>128)return fail("رمز جدید باید حداقل ۱۲ و حداکثر ۱۲۸ نویسه باشد.");
+  if(next===current)return fail("رمز جدید باید با رمز فعلی متفاوت باشد.");
+  await saveSetting(env.DB,"admin_auth",await createAdminAuth(next));
+  await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("admin","password_changed",JSON.stringify({changedAt:new Date().toISOString()})).run();
+  return new Response(JSON.stringify({ok:true,message:"رمز تغییر کرد؛ با رمز جدید دوباره وارد شو."}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie("",0)});
+ }
  if(path[0]==="orders"&&m==="GET"){const status=new URL(req.url).searchParams.get("status"),rows=status?await env.DB.prepare("SELECT * FROM orders WHERE status=? ORDER BY created_at DESC LIMIT 80").bind(status).all():await env.DB.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 80").all(),list=rows.results||[],ids=list.map(o=>o.id);let assets=[];if(ids.length){const q=await env.DB.prepare("SELECT id,order_id,asset_type,asset_name,source_url,content_type,size_bytes,metadata_json FROM order_assets WHERE order_id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();assets=q.results||[]}const orders=list.map(o=>({...o,product:JSON.parse(o.product_json),pricing:JSON.parse(o.pricing_json),assets:assets.filter(a=>a.order_id===o.id)}));return json({orders})}
  if(path[0]==="orders"&&path[1]&&m==="PATCH"){const id=path[1],b=await req.json();if(!statusSet.has(b.status))return fail("وضعیت سفارش معتبر نیست");const reason=b.status==="cancelled"?String(b.cancellationReason||""):null;if(b.status==="cancelled"&&!reason.trim())return fail("دلیل لغو سفارش الزامی است");const deadline=b.paymentDeadline?new Date(b.paymentDeadline).toISOString():null;await env.DB.prepare("UPDATE orders SET status=?,cancellation_reason=?,payment_deadline=COALESCE(?,payment_deadline),admin_note=COALESCE(?,admin_note),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(b.status,reason,deadline,b.adminNote||null,id).run();await env.DB.prepare("INSERT INTO order_status_history(order_id,status,note) VALUES(?,?,?)").bind(id,b.status,reason||b.adminNote||null).run();await env.DB.prepare("INSERT INTO admin_audit(actor,action,target_id,details_json) VALUES(?,?,?,?)").bind("cloudflare-access","order_status",id,JSON.stringify(b)).run();return json({ok:true})}
  if(path[0]==="assets"&&path[1]&&m==="GET"){const row=await env.DB.prepare("SELECT * FROM order_assets WHERE id=?").bind(Number(path[1])).first();if(!row)return fail("فایل پیدا نشد",404);const bytes=await loadAssetChunks(env.DB,row.id);if(!bytes.byteLength)return fail("فایل در D1 پیدا نشد",404);const inline=new URL(req.url).searchParams.get("inline")==="1";return new Response(bytes,{headers:{"content-type":row.content_type||"application/octet-stream","content-length":String(bytes.byteLength),"content-disposition":(inline?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(row.asset_name||"asset"),"cache-control":"private,no-store"}})}
@@ -102,5 +143,5 @@ async function adminApi(path,req,env){
 }
 export async function onRequest({request,env,params}){
  const path=String(params.path||"").split("/").filter(Boolean);
- try{if(path[0]==="admin")return adminApi(path.slice(1),request,env);return await publicApi(path.join("/"),request,env)}catch(e){console.error("ChoqaModern API",e);return fail("عملیات انجام نشد؛ تنظیمات سرور و دیتابیس را بررسی کنید",500)}
+ try{if(path[0]==="admin")return adminApi(path.slice(1),request,env);if(path[0]==="auth")return authApi(path.slice(1).join("/"),request,env);return await publicApi(path.join("/"),request,env)}catch(e){console.error("ChoqaModern API",e);return fail("عملیات انجام نشد؛ تنظیمات سرور و دیتابیس را بررسی کنید",500)}
 }
