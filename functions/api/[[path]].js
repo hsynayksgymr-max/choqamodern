@@ -60,7 +60,7 @@ async function authApi(path,req,env){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_login_attempts (ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
  if(!sameOriginWriteRequest(req))return fail("درخواست ورود از مبدأ نامعتبر رد شد.",403);
  const body=await req.json().catch(()=>({})),username=String(body.username||""),password=String(body.password||"");
- if(username!=="admin"||password.length<12||password.length>128)return fail("نام کاربری یا رمز عبور اشتباه است",401);
+ if(username!=="admin"||password.length<16||password.length>128)return fail("نام کاربری یا رمز عبور اشتباه است",401);
  const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown");
  const current=await env.DB.prepare("SELECT attempts,locked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipHash).first();
  const now=Math.floor(Date.now()/1000);
@@ -148,7 +148,7 @@ async function adminApi(path,req,env){
   const body=await req.json().catch(()=>({})),current=String(body.currentPassword||""),next=String(body.newPassword||"");
   const auth=await setting(env.DB,"admin_auth",null);
   if(!await checkAdminPassword(current,auth))return fail("رمز فعلی درست نیست",401);
-  if(next.length<12||next.length>128)return fail("رمز جدید باید حداقل ۱۲ و حداکثر ۱۲۸ نویسه باشد.");
+  if(next.length<16||next.length>128)return fail("رمز جدید باید حداقل ۱۶ و حداکثر ۱۲۸ نویسه باشد.");
   if(next===current)return fail("رمز جدید باید با رمز فعلی متفاوت باشد.");
   await saveSetting(env.DB,"admin_auth",await createAdminAuth(next));
   await env.DB.prepare("DELETE FROM admin_sessions").run();
