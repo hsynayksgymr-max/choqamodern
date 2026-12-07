@@ -10,7 +10,7 @@
 - Cloudflare Access: حفاظت از `/admin.html` و `/api/admin/*`.
 
 ## راه‌اندازی
-1. یک D1 database با نام `choqamodern-orders` بساز و فایل `schema.sql` را یک‌بار اجرا کن.
+1. اگر D1 را هنوز نساخته‌ای، یک D1 database با نام `choqamodern-orders` بساز و فایل `schema.sql` را یک‌بار اجرا کن. اگر schema قدیمی قبلاً روی D1 اجرا شده، ابتدا `migrations/0002-upgrade-legacy-orders.sql` را اجرا کن و سپس بقیه جدول‌ها را از `schema.sql` بساز.
 2. یک R2 bucket با نام `choqamodern-assets` بساز.
 3. شناسه واقعی D1 را در `wrangler.toml` جایگزین `REPLACE_WITH_D1_DATABASE_ID` کن و bindingهای DB و ASSETS را در Pages بررسی کن.
 4. پروژه GitHub را به Cloudflare Pages متصل کن؛ build command خالی و build output directory برابر `.` باشد.
