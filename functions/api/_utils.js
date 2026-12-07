@@ -21,7 +21,7 @@ async function createAdminAuth(password){
 async function checkAdminPassword(password,auth){
  if(!auth?.salt||!auth?.hash)return false;
  const candidate=await passwordDigest(password,auth.salt);
- return crypto.subtle.timingSafeEqual ? crypto.subtle.timingSafeEqual(hexBytes(candidate),hexBytes(auth.hash)) : candidate===auth.hash;
+ let diff=0;for(let i=0;i<candidate.length;i++)diff|=candidate.charCodeAt(i)^auth.hash.charCodeAt(i);return diff===0;
 }
 async function createAdminSession(auth){
  const expires=Date.now()+8*60*60*1000,nonce=rid(16),payload=expires+"."+nonce;
