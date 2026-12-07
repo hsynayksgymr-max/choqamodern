@@ -1,0 +1,148 @@
+import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,adminCookie} from "./_utils.js";
+const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
+const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
+const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024;
+async function saveAssetChunks(db,orderId,asset){
+ const inserted=await db.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,content_type,size_bytes) VALUES(?,?,?,?,?)").bind(orderId,asset.type,asset.file.name||asset.key,asset.file.type,asset.file.size).run();
+ const assetId=inserted.meta?.last_row_id;if(!assetId)throw new Error("Missing asset row ID");
+ const bytes=new Uint8Array(await asset.file.arrayBuffer()),statements=[];
+ for(let offset=0,index=0;offset<bytes.length;offset+=CHUNK_BYTES,index++)statements.push(db.prepare("INSERT INTO order_asset_chunks(asset_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(assetId,index,bytes.slice(offset,Math.min(offset+CHUNK_BYTES,bytes.length))));
+ for(let i=0;i<statements.length;i+=10)await db.batch(statements.slice(i,i+10));
+ return assetId;
+}
+async function loadAssetChunks(db,assetId){
+ const result=await db.prepare("SELECT chunk_data FROM order_asset_chunks WHERE asset_id=? ORDER BY chunk_index").bind(assetId).all();
+ const parts=(result.results||[]).map(row=>row.chunk_data instanceof Uint8Array?row.chunk_data:new Uint8Array(row.chunk_data));
+ const size=parts.reduce((sum,part)=>sum+part.byteLength,0),merged=new Uint8Array(size);
+ let offset=0;for(const part of parts){merged.set(part,offset);offset+=part.byteLength;}return merged;
+}
+
+async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return null;const r=await fetch(u.toString());if(!r.ok)return null;const blob=await r.blob();if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;return new File([blob],name,{type:blob.type})}
+async function authApi(path,req,env){
+ const method=req.method;
+ if(path==="me"&&method==="GET")return json({authenticated:await verifyAdminSession(req,env.DB),username:"admin"});
+ if(path==="logout"&&method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});
+ if(path!=="login"||method!=="POST")return fail("مسیر ورود پیدا نشد",404);
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_login_attempts (ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
+ const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return fail("درخواست ورود معتبر نیست",403);
+ const body=await req.json().catch(()=>({})),username=String(body.username||""),password=String(body.password||"");
+ if(username!=="admin"||password.length<1)return fail("نام کاربری یا رمز عبور اشتباه است",401);
+ const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown");
+ const current=await env.DB.prepare("SELECT attempts,locked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipHash).first();
+ const now=Math.floor(Date.now()/1000);
+ if(current?.locked_until>now)return fail("تعداد تلاش‌ها زیاد بوده؛ ۱۵ دقیقه دیگر دوباره امتحان کن.",429);
+ let auth=await setting(env.DB,"admin_auth",null);
+ if(!auth){
+  if(!env.ADMIN_INITIAL_PASSWORD)return fail("رمز اولیه مدیر هنوز در تنظیمات Worker ثبت نشده است.",503);
+  if(password!==env.ADMIN_INITIAL_PASSWORD){
+   await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,1,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1,locked_until=CASE WHEN attempts+1>=5 THEN ? ELSE locked_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash,now+900).run();
+   return fail("نام کاربری یا رمز عبور اشتباه است",401);
+  }
+  auth=await createAdminAuth(password);await saveSetting(env.DB,"admin_auth",auth);
+ }else{
+  const valid=await checkAdminPassword(password,auth);
+  if(!valid){
+   await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,1,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1,locked_until=CASE WHEN attempts+1>=5 THEN ? ELSE locked_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash,now+900).run();
+   return fail("نام کاربری یا رمز عبور اشتباه است",401);
+  }
+ }
+ await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,0,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,locked_until=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash).run();
+ const session=await createAdminSession(auth);
+ return new Response(JSON.stringify({ok:true,username:"admin"}),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie(session.token)}});
+}
+async function publicApi(path,req,env){
+ if(path==="storefront"&&req.method==="GET"){const [maintenance,pricing,profile]=await Promise.all([setting(env.DB,"maintenance",{enabled:false}),setting(env.DB,"pricing",{}),setting(env.DB,"store_profile",{})]);return json({maintenance,pricing,profile:{title:profile.title||"چوقامدرن",bank_instructions:profile.bank_instructions||""}})}
+ if(path==="presence"&&req.method==="GET"){const now=Math.floor(Date.now()/1000);await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
+ if(path==="presence"&&req.method==="POST"){const b=await req.json();const id=String(b.visitorId||"");if(!/^[a-f0-9-]{24,64}$/i.test(id))return fail("شناسه بازدید معتبر نیست");const now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO presence(visitor_id,last_seen) VALUES(?,?) ON CONFLICT(visitor_id) DO UPDATE SET last_seen=excluded.last_seen").bind(id,now).run();await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
+ if(path==="track"&&req.method==="GET"){const code=new URL(req.url).searchParams.get("code")?.trim().toUpperCase();if(!code)return fail("کد پیگیری را وارد کنید");const o=await env.DB.prepare("SELECT id,tracking_code,customer_name,quantity,total_price,status,payment_deadline,cancellation_reason,created_at,updated_at FROM orders WHERE tracking_code=?").bind(code).first();if(!o)return fail("سفارشی با این کد پیدا نشد",404);const h=await env.DB.prepare("SELECT status,note,changed_at FROM order_status_history WHERE order_id=? ORDER BY changed_at").bind(o.id).all();const messages={awaiting_payment_info:"در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول",awaiting_payment:"اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم",printing:"در حال چاپ طرح روی تی‌شرت انتخابی",shipped:"در حال ارسال",delivered:"تحویل داده شده",cancelled:o.cancellation_reason||"سفارش لغو شده است"};return json({trackingCode:o.tracking_code,quantity:o.quantity,total:o.total_price,status:o.status,statusText:messages[o.status]||"در حال بررسی",paymentDeadline:o.payment_deadline,cancellationReason:o.cancellation_reason,createdAt:o.created_at,updatedAt:o.updated_at,history:h.results||[]})}
+ if(path==="coupons/validate"&&req.method==="POST"){const b=await req.json();const code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!c)return fail("کد تخفیف معتبر یا فعال نیست");const now=new Date().toISOString();if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);return json({valid:true,code,discount:Math.min(amount,discount)})}
+ if(path==="image-proxy"&&req.method==="GET"){let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return fail("میزبان تصویر مجاز نیست",403);const r=await fetch(u.toString());if(!r.ok)return new Response("Image unavailable",{status:r.status});const type=r.headers.get("content-type")||"";if(!/^image\/(png|jpeg|webp|avif)$/i.test(type))return fail("فرمت تصویر پشتیبانی نمی‌شود",415);const len=Number(r.headers.get("content-length")||0);if(len>8*1024*1024)return fail("حجم تصویر بیش از حد مجاز است",413);return new Response(r.body,{headers:{"content-type":type,"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})}
+ if(path==="orders"&&req.method==="POST"){
+  const form=await req.formData();const payload=JSON.parse(String(form.get("order")||"{}")),c=payload.customer||{},p=payload.product||{},qty=Math.floor(Number(payload.quantity)||0);
+  if(String(c.fullname||"").trim().length<3||String(c.phone||"").replace(/\D/g,"").length<10||String(c.address||"").trim().length<8)return fail("اطلاعات تماس یا نشانی کامل نیست");
+  if(qty<1||qty>100||!["S","M","L","XL","XXL","3XL","4XL"].includes(p.size)||!["navy","mocha","green","brown","black","red","white"].includes(p.color)||p.fabric!=="cotton"||!["front","back","side","both"].includes(p.place))return fail("مشخصات سفارش معتبر نیست");
+  const maintenance=await setting(env.DB,"maintenance",{enabled:false});if(maintenance.enabled)return fail(maintenance.message||"ثبت سفارش موقتاً غیرفعال است",503);
+  const t=await setting(env.DB,"pricing",{}),meta=Array.isArray(payload.artworks)?payload.artworks:[],count=meta.length;if(count<1||count>15||count!==Number(p.artworkCount))return fail("اطلاعات برچسب‌های سفارش معتبر نیست");
+  const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Number(chosen?.price??t.base)||0,baseDiscount=Number(t.discount)||0,size=Number(t.sizeExtra?.[p.size])||0,color=Number(t.colorExtra?.[p.color])||0,fabric=Number(t.fabricExtra?.[p.fabric])||0,place=Number(t.printExtra?.[p.place])||0,rate=Number(t.extraArtwork)||0,placeRate=Number(t.printRates?.[p.place]??1);
+  if(products.length&&(!chosen||!chosen.active))return fail("مدل تی‌شرت انتخاب‌شده دیگر فعال نیست");
+  const adjust=meta.reduce((sum,a)=>sum+rate*placeRate*((Number(a.w||0)*Number(a.h||0))/Math.max(.000001,Number(a.baseArea||Number(a.w||0)*Number(a.h||0)))-1),0),extra=rate*placeRate*Math.max(0,count-1)+adjust,shipping=Number(t.shipping)||0,subtotal=Math.max(0,(base-baseDiscount+size+color+fabric+place+extra+shipping)*qty);
+  let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(String(c.phone).replace(/\D/g,"")),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(subtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(subtotal,discount);coupon=code}
+  const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES)return fail("هر فایل تصویر باید PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
+  if(!["front","back","side"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی سه نمای تی‌شرت کامل نیستند");
+  for(let i=0;i<meta.length;i++){if(assets.some(a=>a.key==="sticker_"+i))continue;const f=await remoteImage(meta[i].sourceUrl,"gallery-sticker-"+i);if(!f)return fail("فایل خام برچسب شماره "+(i+1)+" قابل ذخیره نیست؛ دوباره بارگذاری کنید");assets.push({key:"sticker_"+i,file:f})}
+  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>18)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۳۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
+  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side"]},price={base,baseDiscount,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
+  try{
+   await env.DB.prepare("INSERT INTO orders(id,tracking_code,customer_name,phone,email,address,postal_code,notes,product_json,pricing_json,quantity,subtotal,discount_amount,total_price,coupon_code,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment_info')").bind(id,tracking,c.fullname,c.phone,c.email||null,c.address,c.postalcode||null,c.notes||null,JSON.stringify(product),JSON.stringify(price),qty,subtotal,discount,total,coupon).run();
+   for(const asset of assets)await saveAssetChunks(env.DB,id,{type:String(asset.key).startsWith("sticker_")?"sticker":"shirt_final_view",key:asset.key,file:asset.file});
+   for(const a of meta)await env.DB.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,source_url,metadata_json) VALUES(?,?,?,?,?)").bind(id,"sticker_metadata",a.name||"برچسب",a.sourceUrl||null,JSON.stringify({side:a.side,x:a.x,y:a.y,w:a.w,h:a.h,baseArea:a.baseArea,rotation:a.rotation})).run();
+   await env.DB.prepare("INSERT INTO order_status_history(order_id,status,note) VALUES(?,?,?)").bind(id,"awaiting_payment_info","سفارش ثبت شد").run();
+   if(coupon){const ph=await hash(String(c.phone).replace(/\D/g,""));await env.DB.batch([env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE code=?").bind(coupon),env.DB.prepare("INSERT INTO coupon_uses(code,order_id,phone_hash) VALUES(?,?,?)").bind(coupon,id,ph)])}
+  }catch(e){try{await env.DB.prepare("DELETE FROM order_asset_chunks WHERE asset_id IN (SELECT id FROM order_assets WHERE order_id=?)").bind(id).run();await env.DB.prepare("DELETE FROM order_assets WHERE order_id=?").bind(id).run();await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run()}catch{}throw e}
+  return json({ok:true,id,trackingCode:tracking,total,status:"awaiting_payment_info"},201)
+ }
+ return fail("مسیر عمومی پیدا نشد",404)
+}
+async function adminApi(path,req,env){
+ if(!(await verifyAdminSession(req,env.DB)))return fail("برای انجام این کار ابتدا وارد پنل مدیریت شو.",401);
+ const m=req.method;
+ if(path[0]==="auth"&&path[1]==="change-password"&&m==="POST"){
+  const body=await req.json().catch(()=>({})),current=String(body.currentPassword||""),next=String(body.newPassword||"");
+  const auth=await setting(env.DB,"admin_auth",null);
+  if(!await checkAdminPassword(current,auth))return fail("رمز فعلی درست نیست",401);
+  if(next.length<12||next.length>128)return fail("رمز جدید باید حداقل ۱۲ و حداکثر ۱۲۸ نویسه باشد.");
+  if(next===current)return fail("رمز جدید باید با رمز فعلی متفاوت باشد.");
+  await saveSetting(env.DB,"admin_auth",await createAdminAuth(next));
+  await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("admin","password_changed",JSON.stringify({changedAt:new Date().toISOString()})).run();
+  return new Response(JSON.stringify({ok:true,message:"رمز تغییر کرد؛ با رمز جدید دوباره وارد شو."}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie("",0)}});
+ }
+ if(path[0]==="orders"&&m==="GET"){const status=new URL(req.url).searchParams.get("status"),rows=status?await env.DB.prepare("SELECT * FROM orders WHERE status=? ORDER BY created_at DESC LIMIT 80").bind(status).all():await env.DB.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 80").all(),list=rows.results||[],ids=list.map(o=>o.id);let assets=[];if(ids.length){const q=await env.DB.prepare("SELECT id,order_id,asset_type,asset_name,source_url,content_type,size_bytes,metadata_json FROM order_assets WHERE order_id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();assets=q.results||[]}const orders=list.map(o=>({...o,product:JSON.parse(o.product_json),pricing:JSON.parse(o.pricing_json),assets:assets.filter(a=>a.order_id===o.id)}));return json({orders})}
+ if(path[0]==="orders"&&path[1]&&m==="PATCH"){const id=path[1],b=await req.json();if(!statusSet.has(b.status))return fail("وضعیت سفارش معتبر نیست");const reason=b.status==="cancelled"?String(b.cancellationReason||""):null;if(b.status==="cancelled"&&!reason.trim())return fail("دلیل لغو سفارش الزامی است");const deadline=b.paymentDeadline?new Date(b.paymentDeadline).toISOString():null;await env.DB.prepare("UPDATE orders SET status=?,cancellation_reason=?,payment_deadline=COALESCE(?,payment_deadline),admin_note=COALESCE(?,admin_note),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(b.status,reason,deadline,b.adminNote||null,id).run();await env.DB.prepare("INSERT INTO order_status_history(order_id,status,note) VALUES(?,?,?)").bind(id,b.status,reason||b.adminNote||null).run();await env.DB.prepare("INSERT INTO admin_audit(actor,action,target_id,details_json) VALUES(?,?,?,?)").bind("cloudflare-access","order_status",id,JSON.stringify(b)).run();return json({ok:true})}
+ if(path[0]==="assets"&&path[1]&&m==="GET"){const row=await env.DB.prepare("SELECT * FROM order_assets WHERE id=?").bind(Number(path[1])).first();if(!row)return fail("فایل پیدا نشد",404);const bytes=await loadAssetChunks(env.DB,row.id);if(!bytes.byteLength)return fail("فایل در D1 پیدا نشد",404);const inline=new URL(req.url).searchParams.get("inline")==="1";return new Response(bytes,{headers:{"content-type":row.content_type||"application/octet-stream","content-length":String(bytes.byteLength),"content-disposition":(inline?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(row.asset_name||"asset"),"cache-control":"private,no-store"}})}
+ if(path[0]==="settings"&&m==="GET"){const [pricing,maintenance,profile]=await Promise.all([setting(env.DB,"pricing",{}),setting(env.DB,"maintenance",{}),setting(env.DB,"store_profile",{})]);return json({pricing,maintenance,profile})}
+ if(path[0]==="settings"&&m==="PUT"){const b=await req.json();if(b.pricing)await saveSetting(env.DB,"pricing",b.pricing);if(b.maintenance)await saveSetting(env.DB,"maintenance",b.maintenance);if(b.profile)await saveSetting(env.DB,"store_profile",b.profile);await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("cloudflare-access","settings_update",JSON.stringify(Object.keys(b))).run();return json({ok:true})}
+ if(path[0]==="maintenance"&&m==="POST"){const b=await req.json();await saveSetting(env.DB,"maintenance",{enabled:!!b.enabled,message:String(b.message||"فروشگاه موقتاً در حال به‌روزرسانی است.")});return json({ok:true})}
+ if(path[0]==="coupons"&&m==="GET"){const r=await env.DB.prepare("SELECT * FROM coupons ORDER BY created_at DESC").all();return json({coupons:r.results||[]})}
+ if(path[0]==="coupons"&&m==="POST"){const b=await req.json(),code=String(b.code||"").trim().toUpperCase();if(!/^[A-Z0-9_-]{3,32}$/.test(code)||!["percent","fixed"].includes(b.discountType)||Number(b.discountValue)<=0)return fail("کد یا مقدار تخفیف معتبر نیست");await env.DB.prepare("INSERT INTO coupons(code,discount_type,discount_value,min_order,max_discount,max_uses,per_customer_limit,starts_at,expires_at,active) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(code,b.discountType,Number(b.discountValue),Math.max(0,Number(b.minOrder)||0),b.maxDiscount?Number(b.maxDiscount):null,b.maxUses?Number(b.maxUses):null,Math.max(1,Number(b.perCustomerLimit)||1),b.startsAt||null,b.expiresAt||null,b.active===false?0:1).run();return json({ok:true},201)}
+ if(path[0]==="coupons"&&path[1]&&m==="DELETE"){await env.DB.prepare("UPDATE coupons SET active=0 WHERE code=?").bind(path[1].toUpperCase()).run();return json({ok:true})}
+ if(path[0]==="backup"&&m==="GET"){
+  const wanted=(new URL(req.url).searchParams.get("statuses")||"delivered,cancelled").split(",").filter(s=>statusSet.has(s));
+  if(!wanted.length)return fail("وضعیت سفارش انتخاب نشده");
+  const rows=await env.DB.prepare("SELECT * FROM orders WHERE status IN ("+wanted.map(() => "?").join(",")+") ORDER BY created_at LIMIT 50").bind(...wanted).all();
+  const orderRows=rows.results||[],ids=orderRows.map(o=>o.id);
+  if(!ids.length)return fail("برای این وضعیت‌ها سفارشی برای بکاپ وجود ندارد",404);
+  const mark=ids.map(()=>"?").join(",");
+  const [assetResult,historyResult]=await Promise.all([
+   env.DB.prepare("SELECT * FROM order_assets WHERE order_id IN ("+mark+")").bind(...ids).all(),
+   env.DB.prepare("SELECT * FROM order_status_history WHERE order_id IN ("+mark+") ORDER BY changed_at").bind(...ids).all()
+  ]);
+  const orderAssets=assetResult.results||[],totalBytes=orderAssets.reduce((sum,a)=>sum+Number(a.size_bytes||0),0);
+  if(totalBytes>30*1024*1024)return fail("حجم فایل‌های انتخاب‌شده برای یک بکاپ بیشتر از ۳۰ مگابایت است؛ وضعیت‌ها را جداگانه بکاپ بگیر.",413);
+  const chunksByAsset=new Map(),assets=[];
+  const fileAssetRows=orderAssets.filter(item=>item.content_type);
+  for(let offset=0;offset<fileAssetRows.length;offset+=80){
+   const group=fileAssetRows.slice(offset,offset+80),marks=group.map(()=>"?").join(",");
+   const chunkResult=await env.DB.prepare("SELECT asset_id,chunk_index,chunk_data FROM order_asset_chunks WHERE asset_id IN ("+marks+") ORDER BY asset_id,chunk_index").bind(...group.map(item=>item.id)).all();
+   for(const row of chunkResult.results||[]){const piece=row.chunk_data instanceof Uint8Array?row.chunk_data:new Uint8Array(row.chunk_data);if(!chunksByAsset.has(row.asset_id))chunksByAsset.set(row.asset_id,[]);chunksByAsset.get(row.asset_id).push(piece);}
+  }
+  for(const item of fileAssetRows){
+   const parts=chunksByAsset.get(item.id)||[],length=parts.reduce((sum,p)=>sum+p.byteLength,0),bytes=new Uint8Array(length);
+   let pos=0;for(const part of parts){bytes.set(part,pos);pos+=part.byteLength;}
+   if(length)assets.push({assetId:item.id,assetName:item.asset_name,assetType:item.asset_type,contentType:item.content_type,base64:b64(bytes.buffer)});
+  }
+  const orders=orderRows.map(o=>({...o,product:JSON.parse(o.product_json),pricing:JSON.parse(o.pricing_json),assets:orderAssets.filter(a=>a.order_id===o.id),history:(historyResult.results||[]).filter(h=>h.order_id===o.id)}));
+  const [coupons,uses,settings,audit]=await Promise.all([
+   env.DB.prepare("SELECT * FROM coupons").all(),env.DB.prepare("SELECT * FROM coupon_uses").all(),
+   env.DB.prepare("SELECT * FROM settings").all(),env.DB.prepare("SELECT * FROM admin_audit ORDER BY created_at DESC LIMIT 1000").all()
+  ]);
+  const token=rid(24);
+  await env.DB.prepare("INSERT INTO backup_runs(token,statuses_json,order_ids_json) VALUES(?,?,?)").bind(token,JSON.stringify(wanted),JSON.stringify(ids)).run();
+  return json({kind:"choqamodern-backup-v1",generatedAt:new Date().toISOString(),backupToken:token,statuses:wanted,orders,coupons:coupons.results||[],couponUses:uses.results||[],settings:settings.results||[],adminAudit:audit.results||[],assets,totalAssetBytes:totalBytes,warning:"این فایل شامل اطلاعات شخصی مشتریان و فایل‌های اصلی چاپ است؛ محرمانه نگه دارید."})
+ }
+ if(path[0]==="purge"&&m==="POST"){const b=await req.json();if(b.confirm!==true||!b.backupToken)return fail("تأیید و توکن بکاپ لازم است");const run=await env.DB.prepare("SELECT * FROM backup_runs WHERE token=? AND used=0 AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')").bind(b.backupToken).first();if(!run)return fail("بکاپ معتبر نیست یا بیش از ۷ روز از آن گذشته است",409);const allowed=JSON.parse(run.statuses_json),ids=JSON.parse(run.order_ids_json||"[]");if(!Array.isArray(b.statuses)||b.statuses.some(s=>!allowed.includes(s)))return fail("وضعیت انتخابی در بکاپ وجود ندارد");let deleted=0;for(const id of ids){const o=await env.DB.prepare("SELECT id,status FROM orders WHERE id=?").bind(id).first();if(!o||!b.statuses.includes(o.status))continue;await env.DB.prepare("DELETE FROM order_asset_chunks WHERE asset_id IN (SELECT id FROM order_assets WHERE order_id=?)").bind(id).run();await env.DB.prepare("DELETE FROM order_assets WHERE order_id=?").bind(id).run();const uses=await env.DB.prepare("SELECT code FROM coupon_uses WHERE order_id=?").bind(id).all();for(const u of uses.results||[])await env.DB.prepare("UPDATE coupons SET used_count=MAX(0,used_count-1) WHERE code=?").bind(u.code).run();await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run();deleted++}await env.DB.prepare("UPDATE backup_runs SET used=1 WHERE token=?").bind(b.backupToken).run();await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("cloudflare-access","purge_after_backup",JSON.stringify({statuses:b.statuses,deleted})).run();return json({ok:true,deleted})}
+ return fail("مسیر مدیریت پیدا نشد",404)
+}
+export async function onRequest({request,env,params}){
+ const path=String(params.path||"").split("/").filter(Boolean);
+ try{if(path[0]==="admin")return adminApi(path.slice(1),request,env);if(path[0]==="auth")return authApi(path.slice(1).join("/"),request,env);return await publicApi(path.join("/"),request,env)}catch(e){console.error("ChoqaModern API",e);return fail("عملیات انجام نشد؛ تنظیمات سرور و دیتابیس را بررسی کنید",500)}
+}

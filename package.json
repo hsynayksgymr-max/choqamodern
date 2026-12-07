@@ -1,0 +1,8 @@
+{
+  "name": "choqamodern",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "wrangler": "4.135.0"
+  }
+}
