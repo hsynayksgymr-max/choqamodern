@@ -1,8 +1,36 @@
 import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,revokeAdminSession,sameOriginWriteRequest,adminCookie} from "./_utils.js";
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
-const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024;
+const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024, MIN_STICKER_PRICE=100;
 const digitsOnly=value=>String(value??"").replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/\D/g,"");
+
+function validatePricingSettings(p){
+ if(!p||typeof p!=="object"||Array.isArray(p))return "ساختار تعرفه‌ها معتبر نیست";
+ const moneyFields=["base","discount","shipping","extraArtwork"];
+ for(const key of moneyFields){if(key in p&&(!Number.isSafeInteger(p[key])||p[key]<0||p[key]>1000000000000))return "مقدار «"+key+"» باید عدد صحیح و غیرمنفی باشد";}
+ const maps=["sizeExtra","colorExtra","fabricExtra","printExtra"];
+ for(const key of maps){
+  if(p[key]!==undefined){
+   if(!p[key]||typeof p[key]!=="object"||Array.isArray(p[key]))return "ساختار تعرفه «"+key+"» معتبر نیست";
+   for(const [name,value] of Object.entries(p[key]))if(!Number.isSafeInteger(value)||value<0||value>1000000000000)return "مقدار تعرفه «"+name+"» باید عدد صحیح و غیرمنفی باشد";
+  }
+ }
+ if(p.printRates!==undefined){
+  if(!p.printRates||typeof p.printRates!=="object"||Array.isArray(p.printRates))return "ضرایب محل چاپ معتبر نیستند";
+  for(const [name,value] of Object.entries(p.printRates))if(typeof value!=="number"||!Number.isFinite(value)||value<0||value>100)return "ضریب چاپ «"+name+"» باید بین صفر و ۱۰۰ باشد";
+ }
+ if(p.products!==undefined){
+  if(!Array.isArray(p.products)||p.products.length>40)return "فهرست مدل‌های محصول معتبر نیست";
+  const ids=new Set();let active=0;
+  for(const product of p.products){
+   if(!product||typeof product!=="object"||!/^[A-Za-z0-9_-]{1,40}$/.test(String(product.id||""))||ids.has(product.id)||typeof product.name!=="string"||!product.name.trim()||product.name.length>80||!Number.isSafeInteger(product.price)||product.price<0||product.price>1000000000000||(product.active!==undefined&&typeof product.active!=="boolean"))return "مشخصات یکی از مدل‌های محصول معتبر نیست";
+   ids.add(product.id);if(product.active!==false)active++;
+  }
+  if(p.products.length&&active===0)return "حداقل یک مدل محصول باید فعال باشد";
+ }
+ return null;
+}
+
 async function saveAssetChunks(db,orderId,asset){
  const inserted=await db.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,content_type,size_bytes) VALUES(?,?,?,?,?)").bind(orderId,asset.type,asset.file.name||asset.key,asset.file.type,asset.file.size).run();
  const assetId=inserted.meta?.last_row_id;if(!assetId)throw new Error("Missing asset row ID");
@@ -117,7 +145,7 @@ async function publicApi(path,req,env){
  if(path==="track"&&req.method==="GET"){const code=new URL(req.url).searchParams.get("code")?.trim().toUpperCase();if(!code)return fail("کد پیگیری را وارد کنید");const o=await env.DB.prepare("SELECT id,tracking_code,customer_name,quantity,total_price,status,payment_deadline,cancellation_reason,created_at,updated_at FROM orders WHERE tracking_code=?").bind(code).first();if(!o)return fail("سفارشی با این کد پیدا نشد",404);const h=await env.DB.prepare("SELECT status,changed_at FROM order_status_history WHERE order_id=? ORDER BY changed_at").bind(o.id).all();const messages={awaiting_payment_info:"در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول",awaiting_payment:"اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم",printing:"در حال چاپ طرح روی تی‌شرت انتخابی",shipped:"در حال ارسال",delivered:"تحویل داده شده",cancelled:o.cancellation_reason||"سفارش لغو شده است"};return json({trackingCode:o.tracking_code,quantity:o.quantity,total:o.total_price,status:o.status,statusText:messages[o.status]||"در حال بررسی",paymentDeadline:o.payment_deadline,cancellationReason:o.cancellation_reason,createdAt:o.created_at,updatedAt:o.updated_at,history:h.results||[]})}
  if(path==="coupons/validate"&&req.method==="POST"){
   if(!sameOriginWriteRequest(req))return fail("درخواست کد تخفیف از مبدأ نامعتبر رد شد.",403);
-  const b=await req.json(),code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));
+  const b=await req.json(),code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0)),discountableAmount=Math.min(amount,Math.max(0,Math.floor(Number(b.discountableSubtotal??b.subtotal)||0)));
   const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();
   if(!c)return fail("کد تخفیف معتبر یا فعال نیست");
   const now=new Date().toISOString();
@@ -129,9 +157,9 @@ async function publicApi(path,req,env){
    const phoneHash=await hash(phone),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,phoneHash).first();
    if(Number(uses?.n||0)>=Number(c.per_customer_limit||1))return fail("سقف استفاده این کد برای این شماره تکمیل شده است");
   }
-  let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;
+  let discount=c.discount_type==="percent"?Math.floor(discountableAmount*c.discount_value/100):c.discount_value;
   if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);
-  return json({valid:true,code,discount:Math.min(amount,discount)})
+  return json({valid:true,code,discount:Math.min(discountableAmount,discount)})
  }
  if(path==="image-proxy"&&req.method==="GET"){
   const source=new URL(req.url).searchParams.get("url");
@@ -166,10 +194,10 @@ async function publicApi(path,req,env){
    if(!["front","back","side"].includes(a.side)||![x,y,w,h,baseArea,rotation].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||w>1||h>1||x+w>1.001||y+h>1.001||baseArea<=0||baseArea>1||Math.abs(rotation)>360||String(a.name||"").length>100)return fail("مختصات یا مشخصات یکی از برچسب‌ها معتبر نیست");
    if(a.sourceUrl){try{const source=new URL(a.sourceUrl);if(source.protocol!=="https:"||source.hostname!=="s6.uupload.ir"||source.username||source.password)return fail("منبع یکی از تصاویر برچسب مجاز نیست")}catch{return fail("آدرس یکی از برچسب‌ها معتبر نیست")}}
   }
-  const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Number(chosen?.price??t.base)||0,baseDiscount=Number(t.discount)||0,size=Number(t.sizeExtra?.[p.size])||0,color=Number(t.colorExtra?.[p.color])||0,fabric=Number(t.fabricExtra?.[p.fabric])||0,place=Number(t.printExtra?.[p.place])||0,rate=Number(t.extraArtwork)||0,placeRateRaw=Number(t.printRates?.[p.place]??1),placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
+  const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Math.max(0,Number(chosen?.price??t.base)||0),requestedBaseDiscount=Math.max(0,Number(t.discount)||0),size=Math.max(0,Number(t.sizeExtra?.[p.size])||0),color=Math.max(0,Number(t.colorExtra?.[p.color])||0),fabric=Math.max(0,Number(t.fabricExtra?.[p.fabric])||0),place=Math.max(0,Number(t.printExtra?.[p.place])||0),rate=Math.max(0,Number(t.extraArtwork)||0),placeRateRaw=Number(t.printRates?.[p.place]??1),placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
   if(products.length&&(!chosen||!chosen.active))return fail("مدل تی‌شرت انتخاب‌شده دیگر فعال نیست");
-  const standardPrintCost=Math.max(100,Math.round(Math.max(0,rate)*Math.max(0,placeRate))),printCost=meta.reduce((sum,a)=>{const area=Math.max(0,Number(a.w))*Math.max(0,Number(a.h)),baseArea=Math.max(.000001,Number(a.baseArea));return sum+Math.max(100,Math.round(standardPrintCost*(area/baseArea)))},0),includedPrint=count?standardPrintCost:0,extra=printCost-includedPrint,shipping=Number(t.shipping)||0,subtotal=Math.max(0,(base-baseDiscount+size+color+fabric+place+extra+shipping)*qty);
-  let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(digitsOnly(c.phone)),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(subtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(subtotal,discount);coupon=code}
+  const standardPrintCost=Math.max(MIN_STICKER_PRICE,Math.round(rate*placeRate)),printCost=meta.reduce((sum,a)=>{const area=Math.max(0,Number(a.w)*Number(a.h)),baseArea=Math.max(.000001,Number(a.baseArea));return sum+Math.max(MIN_STICKER_PRICE,Math.round(standardPrintCost*(area/baseArea)))},0),includedPrint=count?standardPrintCost:0,extra=printCost-includedPrint,shipping=Math.max(0,Number(t.shipping)||0),discountableBeforeDiscount=Math.max(0,base-includedPrint+size+color+fabric+place+shipping),baseDiscount=Math.min(requestedBaseDiscount,discountableBeforeDiscount),discountableUnit=Math.max(0,discountableBeforeDiscount-baseDiscount),discountableSubtotal=discountableUnit*qty,subtotal=(discountableSubtotal+printCost*qty);
+  let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(digitsOnly(c.phone)),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(discountableSubtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(discount,discountableSubtotal);coupon=code}
   const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES||!await validImageFile(val))return fail("هر فایل باید تصویر واقعی PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
   if(!["front","back","side"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی سه نمای تی‌شرت کامل نیستند");
   for(let i=0;i<meta.length;i++){if(assets.some(a=>a.key==="sticker_"+i))continue;const f=await remoteImage(meta[i].sourceUrl,"gallery-sticker-"+i);if(!f)return fail("فایل خام برچسب شماره "+(i+1)+" قابل ذخیره نیست؛ دوباره بارگذاری کنید");assets.push({key:"sticker_"+i,file:f})}
@@ -207,7 +235,7 @@ async function adminApi(path,req,env){
  if(path[0]==="orders"&&path[1]&&m==="PATCH"){const id=path[1],b=await req.json();if(!statusSet.has(b.status))return fail("وضعیت سفارش معتبر نیست");const reason=b.status==="cancelled"?String(b.cancellationReason||""):null;if(b.status==="cancelled"&&!reason.trim())return fail("دلیل لغو سفارش الزامی است");const deadline=b.paymentDeadline?new Date(b.paymentDeadline).toISOString():null;await env.DB.prepare("UPDATE orders SET status=?,cancellation_reason=?,payment_deadline=COALESCE(?,payment_deadline),admin_note=COALESCE(?,admin_note),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(b.status,reason,deadline,b.adminNote||null,id).run();await env.DB.prepare("INSERT INTO order_status_history(order_id,status,note) VALUES(?,?,?)").bind(id,b.status,reason||b.adminNote||null).run();await env.DB.prepare("INSERT INTO admin_audit(actor,action,target_id,details_json) VALUES(?,?,?,?)").bind("cloudflare-access","order_status",id,JSON.stringify(b)).run();return json({ok:true})}
  if(path[0]==="assets"&&path[1]&&m==="GET"){const row=await env.DB.prepare("SELECT * FROM order_assets WHERE id=?").bind(Number(path[1])).first();if(!row)return fail("فایل پیدا نشد",404);const bytes=await loadAssetChunks(env.DB,row.id);if(!bytes.byteLength)return fail("فایل در D1 پیدا نشد",404);const inline=new URL(req.url).searchParams.get("inline")==="1";return new Response(bytes,{headers:{"content-type":row.content_type||"application/octet-stream","content-length":String(bytes.byteLength),"content-disposition":(inline?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(row.asset_name||"asset"),"cache-control":"private,no-store"}})}
  if(path[0]==="settings"&&m==="GET"){const [pricing,maintenance,profile]=await Promise.all([setting(env.DB,"pricing",{}),setting(env.DB,"maintenance",{}),setting(env.DB,"store_profile",{})]);return json({pricing,maintenance,profile})}
- if(path[0]==="settings"&&m==="PUT"){const b=await req.json();if(b.pricing)await saveSetting(env.DB,"pricing",b.pricing);if(b.maintenance)await saveSetting(env.DB,"maintenance",b.maintenance);if(b.profile)await saveSetting(env.DB,"store_profile",b.profile);await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("cloudflare-access","settings_update",JSON.stringify(Object.keys(b))).run();return json({ok:true})}
+ if(path[0]==="settings"&&m==="PUT"){const b=await req.json();if(b.pricing){const pricingError=validatePricingSettings(b.pricing);if(pricingError)return fail(pricingError,400);await saveSetting(env.DB,"pricing",b.pricing)}if(b.maintenance)await saveSetting(env.DB,"maintenance",b.maintenance);if(b.profile)await saveSetting(env.DB,"store_profile",b.profile);await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("cloudflare-access","settings_update",JSON.stringify(Object.keys(b))).run();return json({ok:true})}
  if(path[0]==="maintenance"&&m==="POST"){const b=await req.json();await saveSetting(env.DB,"maintenance",{enabled:!!b.enabled,message:String(b.message||"فروشگاه موقتاً در حال به‌روزرسانی است.")});return json({ok:true})}
  if(path[0]==="coupons"&&m==="GET"){const r=await env.DB.prepare("SELECT * FROM coupons ORDER BY created_at DESC").all();return json({coupons:r.results||[]})}
  if(path[0]==="coupons"&&m==="POST"){
