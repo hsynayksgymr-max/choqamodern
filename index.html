@@ -1416,7 +1416,7 @@ function startResize(e,item,el){
     const dx=ev.clientX-startX,dy=ev.clientY-startY;
     const localX=dx*Math.cos(angle)+dy*Math.sin(angle);
     const localY=-dx*Math.sin(angle)+dy*Math.cos(angle);
-    const delta=(localX*aspect+localY)/(aspect*aspect+1);
+    const delta=(-localX*aspect+localY)/(aspect*aspect+1);
     const layer=shirtLayer.getBoundingClientRect();
     const maxH=Math.max(24,Math.min(layer.height*.86,layer.width*.86/aspect));
     const minH=Math.min(24,maxH);
