@@ -53,3 +53,10 @@ CREATE TABLE IF NOT EXISTS order_asset_chunks (
  PRIMARY KEY(asset_id,chunk_index)
 );
 CREATE INDEX IF NOT EXISTS idx_asset_chunks_asset ON order_asset_chunks(asset_id,chunk_index);
+
+CREATE TABLE IF NOT EXISTS admin_login_attempts (
+ ip_hash TEXT PRIMARY KEY,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ locked_until INTEGER NOT NULL DEFAULT 0,
+ updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
