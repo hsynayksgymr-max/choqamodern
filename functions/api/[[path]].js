@@ -65,7 +65,7 @@ async function remoteImage(url,name){
  try{
   const {response}=await fetchUuploadImage(url);
   if(!response.ok)return null;
-  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
+  const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase(),length=Number(response.headers.get("content-length")||0);
   if(length>MAX_IMAGE_BYTES||!/^image\/(png|jpeg|webp)$/i.test(type))return null;
   const blob=await readLimitedBlob(response,MAX_IMAGE_BYTES);
   if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;
