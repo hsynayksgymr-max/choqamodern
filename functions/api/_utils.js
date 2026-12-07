@@ -7,21 +7,22 @@ const hash=async s=>{const b=await crypto.subtle.digest("SHA-256",new TextEncode
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(s)};
 
 
-const hexBytes=value=>Uint8Array.from(value.match(/.{2}/g)||[],byte=>parseInt(byte,16));
 const toHex=bytes=>[...new Uint8Array(bytes)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
-async function passwordDigest(password,saltHex){
- const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
- const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:hexBytes(saltHex),iterations:180000,hash:"SHA-256"},key,256);
- return toHex(bits);
+const ADMIN_PASSWORD_ALGORITHM="hmac-sha256-pepper-v1";
+async function passwordDigest(password,saltHex,pepper){
+ if(typeof pepper!=="string"||pepper.length<64)throw new Error("ADMIN_PASSWORD_PEPPER must be a 64-character secret");
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const data=new TextEncoder().encode("choqamodern-admin-v1:"+saltHex+":"+password);
+ return toHex(await crypto.subtle.sign("HMAC",key,data));
 }
-async function createAdminAuth(password){
+async function createAdminAuth(password,pepper){
  const salt=rid(16);
- return {username:"admin",salt,hash:await passwordDigest(password,salt),updatedAt:new Date().toISOString()};
+ return {username:"admin",algorithm:ADMIN_PASSWORD_ALGORITHM,salt,hash:await passwordDigest(password,salt,pepper),updatedAt:new Date().toISOString()};
 }
-async function checkAdminPassword(password,auth){
- if(!auth?.salt||!auth?.hash)return false;
- const candidate=await passwordDigest(password,auth.salt);
- let diff=0;for(let i=0;i<candidate.length;i++)diff|=candidate.charCodeAt(i)^auth.hash.charCodeAt(i);return diff===0;
+async function checkAdminPassword(password,auth,pepper){
+ if(auth?.algorithm!==ADMIN_PASSWORD_ALGORITHM||! /^[a-f0-9]{32}$/i.test(auth?.salt||"")||! /^[a-f0-9]{64}$/i.test(auth?.hash||""))return false;
+ const candidate=await passwordDigest(password,auth.salt,pepper);
+ let diff=0;for(let i=0;i<64;i++)diff|=candidate.charCodeAt(i)^auth.hash.toLowerCase().charCodeAt(i);return diff===0;
 }
 async function createAdminSession(db){
  const token=rid(32);
