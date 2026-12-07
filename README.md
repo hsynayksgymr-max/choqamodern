@@ -23,10 +23,10 @@
 - در `wrangler.toml` مسیرهای API، مسیر واضح admin و آدرس مخفی پنل به Worker-first سپرده شده‌اند تا مسیردهی و قفل مسیر واضح اجرا شود.
 
 ## ورود مدیر
-- URL اختصاصی: `/qcm-console-74d9b21c.html`
-- مسیر واضح `/admin.html` عمداً 404 می‌دهد.
+- مسیر اختصاصی از Secret به نام `ADMIN_PANEL_PATH` در تنظیمات Worker خوانده می‌شود؛ مقدار واقعی داخل GitHub قرار نمی‌گیرد.
+- مقدار `ADMIN_PANEL_PATH` باید با الگوی `/qcm-console-` + ۳۲ رقم hex + `.html` باشد. مسیر واضح `/admin.html` عمداً 404 می‌دهد.
 - Username: `admin`
-- قبل از اولین Deploy، در Worker > Settings > Variables and Secrets یک Secret با نام `ADMIN_INITIAL_PASSWORD` بساز و رمز موقت ارائه‌شده را در Value قرار بده. رمز در GitHub ذخیره نمی‌شود.
+- در Worker > Settings > Variables and Secrets دو Secret بساز: `ADMIN_INITIAL_PASSWORD` برای رمز موقت و `ADMIN_PANEL_PATH` برای آدرس اختصاصی‌ای که جداگانه به مالک تحویل می‌شود. هیچ‌کدام در GitHub ذخیره نمی‌شوند.
 - اولین ورود معتبر، رمز را با PBKDF2 و salt یکتا هش کرده و در D1 ذخیره می‌کند. پس از اولین ورود می‌توان Secret اولیه را از Worker حذف کرد.
 - نشست ورود از کوکی `HttpOnly; Secure; SameSite=Strict` با اعتبار ۸ ساعت استفاده می‌کند.
 - در پنل، بخش «تغییر رمز ورود» رمز جدید حداقل ۱۶ نویسه‌ای می‌پذیرد. تغییر رمز، نشست فعلی را باطل می‌کند.
