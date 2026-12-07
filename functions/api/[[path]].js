@@ -38,13 +38,34 @@ async function validImageFile(file){
  const webp=head.length>=12&&String.fromCharCode(...head.slice(0,4))==="RIFF"&&String.fromCharCode(...head.slice(8,12))==="WEBP";
  return (file.type==="image/png"&&png)||(file.type==="image/jpeg"&&jpeg)||(file.type==="image/webp"&&webp);
 }
+function isAllowedUuploadTarget(url){
+ return url instanceof URL&&url.protocol==="https:"&&!url.username&&!url.password&&(!url.port||url.port==="443")&&(url.hostname==="uupload.ir"||/^[a-z0-9-]+\.uupload\.ir$/i.test(url.hostname));
+}
+async function fetchUuploadImage(sourceUrl){
+ let current;
+ try{current=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
+ if(current.hostname!=="s6.uupload.ir"||!isAllowedUuploadTarget(current)||!/^\/files\/[A-Za-z0-9_.-]{1,200}$/.test(current.pathname))throw new Error("آدرس تصویر خارج از مسیر مجاز یوآپلود است");
+ const visited=new Set();
+ for(let hop=0;hop<=5;hop++){
+  const key=current.toString();
+  if(visited.has(key))throw new Error("حلقه تغییرمسیر تصویر شناسایی شد");
+  visited.add(key);
+  const response=await fetch(key,{redirect:"manual",headers:{accept:"image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5"}});
+  if(![301,302,303,307,308].includes(response.status))return {response,url:current.toString()};
+  const location=response.headers.get("location");
+  try{await response.body?.cancel()}catch{}
+  if(!location||hop===5)throw new Error("تعداد یا مقصد تغییرمسیر تصویر معتبر نیست");
+  let next;try{next=new URL(location,current)}catch{throw new Error("مقصد تغییرمسیر تصویر معتبر نیست")}
+  if(!isAllowedUuploadTarget(next))throw new Error("مقصد تغییرمسیر تصویر خارج از دامنه مجاز است");
+  current=next;
+ }
+ throw new Error("دریافت تصویر پس از تغییرمسیرهای مجاز ناموفق بود");
+}
 async function remoteImage(url,name){
- let u;try{u=new URL(url)}catch{return null}
- if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return null;
  try{
-  const response=await fetch(u.toString(),{redirect:"error"});
+  const {response}=await fetchUuploadImage(url);
   if(!response.ok)return null;
-  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
+  const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase(),length=Number(response.headers.get("content-length")||0);
   if(length>MAX_IMAGE_BYTES||!/^image\/(png|jpeg|webp)$/i.test(type))return null;
   const blob=await readLimitedBlob(response,MAX_IMAGE_BYTES);
   if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;
@@ -113,14 +134,15 @@ async function publicApi(path,req,env){
   return json({valid:true,code,discount:Math.min(amount,discount)})
  }
  if(path==="image-proxy"&&req.method==="GET"){
-  let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}
-  if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return fail("میزبان تصویر مجاز نیست",403);
-  let response;try{response=await fetch(u.toString(),{redirect:"error"})}catch{return fail("دریافت تصویر از میزبان مجاز ناموفق بود",502)}
-  if(!response.ok)return new Response("Image unavailable",{status:response.status});
-  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
-  if(!/^image\/(png|jpeg|webp|avif)$/i.test(type))return fail("فرمت تصویر پشتیبانی نمی‌شود",415);
-  if(length>8*1024*1024)return fail("حجم تصویر بیش از حد مجاز است",413);
-  let blob;try{blob=await readLimitedBlob(response,8*1024*1024)}catch{return fail("حجم تصویر بیش از حد مجاز است",413)}
+  const source=new URL(req.url).searchParams.get("url");
+  let response;try{({response}=await fetchUuploadImage(source))}catch(error){
+   return fail(error.message==="مقصد تغییرمسیر تصویر خارج از دامنه مجاز است"?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
+  }
+  if(!response.ok){try{await response.body?.cancel()}catch{}return fail("هاست تصویر فایل را در دسترس قرار نداد",502)}
+  const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase(),length=Number(response.headers.get("content-length")||0);
+  if(!/^image\/(png|jpeg|webp|avif)$/.test(type)){try{await response.body?.cancel()}catch{}return fail("پاسخ هاست، فایل تصویر معتبر نیست",415)}
+  if(length>8*1024*1024){try{await response.body?.cancel()}catch{}return fail("حجم تصویر بیش از حد مجاز است",413)}
+  let blob;try{blob=await readLimitedBlob(response,8*1024*1024)}catch{return fail("حجم تصویر بیش از ۸ مگابایت است",413)}
   return new Response(blob,{headers:{"content-type":blob.type||type,"content-length":String(blob.size),"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})
  }
  if(path==="orders"&&req.method==="POST"){
