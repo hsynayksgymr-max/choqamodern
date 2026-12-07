@@ -1,4 +1,4 @@
-import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,adminCookie} from "./_utils.js";
+import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPassword,createAdminSession,verifyAdminSession,revokeAdminSession,sameOriginWriteRequest,adminCookie} from "./_utils.js";
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
 const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024;
@@ -21,12 +21,13 @@ async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}
 async function authApi(path,req,env){
  const method=req.method;
  if(path==="me"&&method==="GET")return json({authenticated:await verifyAdminSession(req,env.DB),username:"admin"});
- if(path==="logout"&&method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});
+ if(path==="logout"&&method==="POST"){if(!sameOriginWriteRequest(req))return fail("درخواست خروج از مبدأ نامعتبر رد شد.",403);await revokeAdminSession(req,env.DB);return new Response(JSON.stringify({ok:true}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":adminCookie("",0)}});}
  if(path!=="login"||method!=="POST")return fail("مسیر ورود پیدا نشد",404);
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_login_attempts (ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
- const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return fail("درخواست ورود معتبر نیست",403);
+ if(!sameOriginWriteRequest(req))return fail("درخواست ورود از مبدأ نامعتبر رد شد.",403);
  const body=await req.json().catch(()=>({})),username=String(body.username||""),password=String(body.password||"");
- if(username!=="admin"||password.length<1)return fail("نام کاربری یا رمز عبور اشتباه است",401);
+ if(username!=="admin"||password.length<12||password.length>128)return fail("نام کاربری یا رمز عبور اشتباه است",401);
  const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown");
  const current=await env.DB.prepare("SELECT attempts,locked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipHash).first();
  const now=Math.floor(Date.now()/1000);
@@ -47,7 +48,7 @@ async function authApi(path,req,env){
   }
  }
  await env.DB.prepare("INSERT INTO admin_login_attempts(ip_hash,attempts,locked_until) VALUES(?,0,0) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,locked_until=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(ipHash).run();
- const session=await createAdminSession(auth);
+ const session=await createAdminSession(env.DB);
  return new Response(JSON.stringify({ok:true,username:"admin"}),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie(session.token)}});
 }
 async function publicApi(path,req,env){
@@ -86,6 +87,7 @@ async function publicApi(path,req,env){
 async function adminApi(path,req,env){
  if(!(await verifyAdminSession(req,env.DB)))return fail("برای انجام این کار ابتدا وارد پنل مدیریت شو.",401);
  const m=req.method;
+ if(!["GET","HEAD"].includes(m)&&!sameOriginWriteRequest(req))return fail("درخواست مدیریتی از مبدأ نامعتبر رد شد.",403);
  if(path[0]==="auth"&&path[1]==="change-password"&&m==="POST"){
   const body=await req.json().catch(()=>({})),current=String(body.currentPassword||""),next=String(body.newPassword||"");
   const auth=await setting(env.DB,"admin_auth",null);
@@ -93,6 +95,7 @@ async function adminApi(path,req,env){
   if(next.length<12||next.length>128)return fail("رمز جدید باید حداقل ۱۲ و حداکثر ۱۲۸ نویسه باشد.");
   if(next===current)return fail("رمز جدید باید با رمز فعلی متفاوت باشد.");
   await saveSetting(env.DB,"admin_auth",await createAdminAuth(next));
+  await env.DB.prepare("DELETE FROM admin_sessions").run();
   await env.DB.prepare("INSERT INTO admin_audit(actor,action,details_json) VALUES(?,?,?)").bind("admin","password_changed",JSON.stringify({changedAt:new Date().toISOString()})).run();
   return new Response(JSON.stringify({ok:true,message:"رمز تغییر کرد؛ با رمز جدید دوباره وارد شو."}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","set-cookie":adminCookie("",0)}});
  }
