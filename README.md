@@ -1,20 +1,20 @@
-# ChoqaModern — Cloudflare Pages + D1
+# ChoqaModern — Cloudflare Workers + D1
 
-فروشگاه سفارشی‌سازی تی‌شرت چوقامدرن. این شاخه نسخه توسعه است و تا ساخت منابع Cloudflare، تنظیم Access و تست سفارش واقعی آماده انتشار عمومی نیست.
+فروشگاه سفارشی‌سازی تی‌شرت چوقامدرن. این شاخه نسخه توسعه برای Worker موجود با نام `choqamodern` است و تا تنظیم Access و تست سفارش واقعی آماده انتشار عمومی نیست.
 
 ## معماری
-- Cloudflare Pages: فروشگاه، پنل و صفحه پیگیری.
-- Pages Functions: API سفارش، پیگیری، آمار آنلاین، کد تخفیف و مدیریت.
+- Cloudflare Workers Static Assets: فروشگاه، پنل و صفحه پیگیری در پوشه `public/`.
+- Worker entry point (`worker.js`): API سفارش، پیگیری، آمار آنلاین، کد تخفیف و مدیریت از مسیر `functions/api/[[path]].js`.
 - D1: سفارش‌ها، وضعیت‌ها، سوابق، تخفیف‌ها و تنظیمات.
 - D1: فایل‌های اصلی سفارش (PNG/JPEG/WebP بدون فشرده‌سازی مجدد) به‌صورت قطعات BLOB در `order_asset_chunks` ذخیره می‌شوند؛ به R2 یا کارت بانکی نیاز نیست.
 - Cloudflare Access: حفاظت از `/admin.html` و `/api/admin/*`.
 
 ## راه‌اندازی
 1. اگر D1 را هنوز نساخته‌ای، یک D1 database با نام `choqamodern-orders` بساز و فایل `schema.sql` را یک‌بار اجرا کن. اگر schema قدیمی قبلاً روی D1 اجرا شده، ابتدا `migrations/0002-upgrade-legacy-orders.sql` را اجرا کن و سپس بقیه جدول‌ها را از `schema.sql` بساز.
-2. شناسه واقعی D1 را در `wrangler.toml` جایگزین `REPLACE_WITH_D1_DATABASE_ID` کن و binding با نام `DB` را در Pages بررسی کن.
-3. پروژه GitHub را به Cloudflare Pages متصل کن؛ build command خالی و build output directory برابر `.` باشد.
+2. شناسه واقعی D1 را در `wrangler.toml` جایگزین `REPLACE_WITH_D1_DATABASE_ID` کن و binding با نام `DB` در فایل Wrangler تعریف شده است.
+3. Worker موجود با نام `choqamodern` را از Settings > Builds به GitHub متصل کن. Branch را `feat/commerce-admin-v1` بگذار، build command را خالی بگذار و deploy command را `npx wrangler deploy` تنظیم کن.
 5. در Cloudflare Access دو مسیر `/admin.html` و `/api/admin/*` را با سیاستی که فقط حساب مدیر را مجاز می‌کند محافظت کن.
-6. در Pages variables/secrets، مقدار `ACCESS_TEAM_DOMAIN` (دامنه تیم بدون https) و `ACCESS_AUD` (Audience Tag برنامه Access) را تنظیم کن.
+6. در Worker > Settings > Variables and Secrets، مقدار `ACCESS_TEAM_DOMAIN` (دامنه تیم بدون https) و `ACCESS_AUD` (Audience Tag برنامه Access) را تنظیم کن.
 7. مسیرهای عمومی `/api/orders`, `/api/presence`, `/api/track`, `/api/coupons/validate`, `/api/storefront` و `/api/image-proxy` باید عمومی بمانند؛ فقط مدیریت را Access-protect کن.
 8. قبل از انتشار، قیمت‌های واقعی را در پنل وارد کن و ثبت سفارش، کد تخفیف، تغییر وضعیت، پیگیری، بکاپ و پاک‌سازی را آزمایش کن.
 
@@ -39,3 +39,10 @@
 
 ## ذخیره فایل بدون R2
 فایل‌های اصلی برچسب‌ها و سه تصویر نهایی تی‌شرت در D1 به‌صورت BLOB chunk ذخیره می‌شوند. هیچ فشرده‌سازی یا تبدیل مجدد روی فایل خام برچسب اجرا نمی‌شود. سقف D1 رایگان ۵۰۰ مگابایت برای هر دیتابیس است و سقف حساب ۵ گیگابایت؛ چون حجم عکس‌ها سریع‌تر از متن رشد می‌کند، توصیه عملی همین بکاپ و پاک‌سازی سه‌روزه است. سقف BLOB/ردیف D1 دو میلیون بایت است؛ به همین دلیل قطعات ۹۰۰ کیلوبایتی استفاده می‌شود.
+
+
+## استقرار روی Worker موجود
+- Worker name در Dashboard و مقدار `name` در `wrangler.toml` هر دو باید دقیقاً `choqamodern` باشند.
+- فایل‌های قابل‌مشاهده داخل `public/` قرار می‌گیرند؛ `worker.js` درخواست‌های `/api/*` را به API router می‌فرستد.
+- در Workers Builds، ریشه مخزن را انتخاب کن، Build command خالی و Deploy command برابر `npx wrangler deploy` باشد.
+- شاخه متصل برای استقرار اولیه `feat/commerce-admin-v1` است. پیش از تغییر Production branch، نسخه را در Preview بررسی کن.
