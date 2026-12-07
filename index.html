@@ -1143,7 +1143,7 @@ function calc(){
   // قیمت پایه شامل چاپ یک طرح با اندازه اولیه است؛ بزرگ‌کردن همان طرح هزینه را بالا
   // و کوچک‌کردنش هزینه را پایین می‌آورد. هر طرح اضافه، هزینه پایه چاپ جداگانه دارد.
   const placeRate=Number(CONFIG.pricing.printRates?.[state.place]??1);const sizeAdjustment=state.artworks.reduce((sum,a)=>sum+CONFIG.pricing.extraArtwork*placeRate*(((a.w*a.h)/(a.baseArea||a.w*a.h))-1),0);
-  const extraArtworkCost=Math.max(0,state.artworks.length-1)*CONFIG.pricing.extraArtwork;
+  const extraArtworkCost=Math.max(0,state.artworks.length-1)*CONFIG.pricing.extraArtwork*placeRate;
   const extra=sizeAdjustment+extraArtworkCost;
   const shipping=Number(CONFIG.pricing.shipping)||0;
   const unit=base-discount+size+color+fabric+place+extra+shipping;
