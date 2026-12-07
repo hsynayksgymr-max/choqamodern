@@ -211,9 +211,11 @@ async function adminApi(path,req,env){
   }catch(error){if(/unique|constraint/i.test(String(error?.message||error)))return fail("این کد تخفیف قبلاً ساخته شده است",409);throw error}
   return json({ok:true},201)
  }
- if(path[0]==="coupons"&&path[1]&&path[2]==="delete"&&m==="POST"){
-  const code=String(path[1]||"").toUpperCase();
+ if(path[0]==="coupons"&&path.length===3&&path[1]&&path[2]==="delete"&&m==="POST"){
+  const code=String(path[1]||"").toUpperCase(),body=await req.json().catch(()=>({}));
+  if(body.confirm!==true)return fail("برای حذف دائمی، تأیید صریح لازم است",400);
   if(!/^[A-Z0-9_-]{3,32}$/.test(code))return fail("کد تخفیف معتبر نیست");
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,target_id TEXT,details_json TEXT,created_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
   const coupon=await env.DB.prepare("SELECT * FROM coupons WHERE code=?").bind(code).first();
   if(!coupon)return fail("کد تخفیف پیدا نشد",404);
   const usage=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=?").bind(code).first();
