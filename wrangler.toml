@@ -6,3 +6,10 @@ pages_build_output_dir = "."
 binding = "DB"
 database_name = "choqamodern-orders"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "choqamodern-assets"
+
+[vars]
+# Set ACCESS_TEAM_DOMAIN and ACCESS_AUD in Cloudflare Pages environment variables.
