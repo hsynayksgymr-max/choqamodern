@@ -76,11 +76,17 @@ async function adminApi(path,req,env){
   ]);
   const orderAssets=assetResult.results||[],totalBytes=orderAssets.reduce((sum,a)=>sum+Number(a.size_bytes||0),0);
   if(totalBytes>30*1024*1024)return fail("حجم فایل‌های انتخاب‌شده برای یک بکاپ بیشتر از ۳۰ مگابایت است؛ وضعیت‌ها را جداگانه بکاپ بگیر.",413);
-  const assets=[];
-  for(const item of orderAssets){
-   if(!item.content_type)continue;
-   const bytes=await loadAssetChunks(env.DB,item.id);
-   if(bytes.byteLength)assets.push({assetId:item.id,assetName:item.asset_name,assetType:item.asset_type,contentType:item.content_type,base64:b64(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))});
+  const chunksByAsset=new Map(),assets=[];
+  const fileAssetRows=orderAssets.filter(item=>item.content_type);
+  for(let offset=0;offset<fileAssetRows.length;offset+=80){
+   const group=fileAssetRows.slice(offset,offset+80),marks=group.map(()=>"?").join(",");
+   const chunkResult=await env.DB.prepare("SELECT asset_id,chunk_index,chunk_data FROM order_asset_chunks WHERE asset_id IN ("+marks+") ORDER BY asset_id,chunk_index").bind(...group.map(item=>item.id)).all();
+   for(const row of chunkResult.results||[]){const piece=row.chunk_data instanceof Uint8Array?row.chunk_data:new Uint8Array(row.chunk_data);if(!chunksByAsset.has(row.asset_id))chunksByAsset.set(row.asset_id,[]);chunksByAsset.get(row.asset_id).push(piece);}
+  }
+  for(const item of fileAssetRows){
+   const parts=chunksByAsset.get(item.id)||[],length=parts.reduce((sum,p)=>sum+p.byteLength,0),bytes=new Uint8Array(length);
+   let pos=0;for(const part of parts){bytes.set(part,pos);pos+=part.byteLength;}
+   if(length)assets.push({assetId:item.id,assetName:item.asset_name,assetType:item.asset_type,contentType:item.content_type,base64:b64(bytes.buffer)});
   }
   const orders=orderRows.map(o=>({...o,product:JSON.parse(o.product_json),pricing:JSON.parse(o.pricing_json),assets:orderAssets.filter(a=>a.order_id===o.id),history:(historyResult.results||[]).filter(h=>h.order_id===o.id)}));
   const [coupons,uses,settings,audit]=await Promise.all([
