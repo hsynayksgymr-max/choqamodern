@@ -1,7 +1,23 @@
 import {json,fail,rid,setting,saveSetting,hash,b64,adminOK} from "./_utils.js";
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
-async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return null;const r=await fetch(u.toString());if(!r.ok)return null;const blob=await r.blob();if(!imageTypes.has(blob.type)||blob.size>8*1024*1024)return null;return new File([blob],name,{type:blob.type})}
+const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=50*1024*1024;
+async function saveAssetChunks(db,orderId,asset){
+ const inserted=await db.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,content_type,size_bytes) VALUES(?,?,?,?,?)").bind(orderId,asset.type,asset.file.name||asset.key,asset.file.type,asset.file.size).run();
+ const assetId=inserted.meta?.last_row_id;if(!assetId)throw new Error("Missing asset row ID");
+ const bytes=new Uint8Array(await asset.file.arrayBuffer()),statements=[];
+ for(let offset=0,index=0;offset<bytes.length;offset+=CHUNK_BYTES,index++)statements.push(db.prepare("INSERT INTO order_asset_chunks(asset_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(assetId,index,bytes.slice(offset,Math.min(offset+CHUNK_BYTES,bytes.length))));
+ for(let i=0;i<statements.length;i+=10)await db.batch(statements.slice(i,i+10));
+ return assetId;
+}
+async function loadAssetChunks(db,assetId){
+ const result=await db.prepare("SELECT chunk_data FROM order_asset_chunks WHERE asset_id=? ORDER BY chunk_index").bind(assetId).all();
+ const parts=(result.results||[]).map(row=>row.chunk_data instanceof Uint8Array?row.chunk_data:new Uint8Array(row.chunk_data));
+ const size=parts.reduce((sum,part)=>sum+part.byteLength,0),merged=new Uint8Array(size);
+ let offset=0;for(const part of parts){merged.set(part,offset);offset+=part.byteLength;}return merged;
+}
+
+async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return null;const r=await fetch(u.toString());if(!r.ok)return null;const blob=await r.blob();if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;return new File([blob],name,{type:blob.type})}
 async function publicApi(path,req,env){
  if(path==="storefront"&&req.method==="GET"){const [maintenance,pricing,profile]=await Promise.all([setting(env.DB,"maintenance",{enabled:false}),setting(env.DB,"pricing",{}),setting(env.DB,"store_profile",{})]);return json({maintenance,pricing,profile:{title:profile.title||"چوقامدرن",bank_instructions:profile.bank_instructions||""}})}
  if(path==="presence"&&req.method==="GET"){const now=Math.floor(Date.now()/1000);await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
@@ -19,19 +35,18 @@ async function publicApi(path,req,env){
   if(products.length&&(!chosen||!chosen.active))return fail("مدل تی‌شرت انتخاب‌شده دیگر فعال نیست");
   const adjust=meta.reduce((sum,a)=>sum+rate*placeRate*((Number(a.w||0)*Number(a.h||0))/Math.max(.000001,Number(a.baseArea||Number(a.w||0)*Number(a.h||0)))-1),0),extra=rate*placeRate*Math.max(0,count-1)+adjust,shipping=Number(t.shipping)||0,subtotal=Math.max(0,(base-baseDiscount+size+color+fabric+place+extra+shipping)*qty);
   let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(String(c.phone).replace(/\D/g,"")),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(subtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(subtotal,discount);coupon=code}
-  const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>8*1024*1024)return fail("یکی از تصاویر فرمت یا حجم غیرمجاز دارد");assets.push({key,file:val})}
+  const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES)return fail("هر فایل تصویر باید PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
   if(!["front","back","side"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی سه نمای تی‌شرت کامل نیستند");
-  for(const v of ["front","back","side"]){const src=payload.shirtSourceUrls?.[v];if(!src)return fail("آدرس تصویر پایه یکی از زاویه‌ها موجود نیست");const f=await remoteImage(src,"shirt-base-"+v);if(!f)return fail("ذخیره تصویر پایه یکی از زاویه‌های تی‌شرت ناموفق بود");assets.push({key:"shirt_base_"+v,file:f})}
   for(let i=0;i<meta.length;i++){if(assets.some(a=>a.key==="sticker_"+i))continue;const f=await remoteImage(meta[i].sourceUrl,"gallery-sticker-"+i);if(!f)return fail("فایل خام برچسب شماره "+(i+1)+" قابل ذخیره نیست؛ دوباره بارگذاری کنید");assets.push({key:"sticker_"+i,file:f})}
-  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>24)return fail("فایل‌های خام برچسب کامل نیستند");
-  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,shirtSourceUrls:payload.shirtSourceUrls,views:["front","back","side"]},price={base,baseDiscount,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty},stored=[];
-  try{for(const a of assets){const key="orders/"+id+"/"+rid(8)+"-"+String(a.key).replace(/[^a-zA-Z0-9_-]/g,"_");await env.ASSETS.put(key,a.file.stream(),{httpMetadata:{contentType:a.file.type},customMetadata:{orderId:id,assetType:a.key}});stored.push({key,a})}
+  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>18)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۵۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
+  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side"]},price={base,baseDiscount,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
+  try{
    await env.DB.prepare("INSERT INTO orders(id,tracking_code,customer_name,phone,email,address,postal_code,notes,product_json,pricing_json,quantity,subtotal,discount_amount,total_price,coupon_code,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment_info')").bind(id,tracking,c.fullname,c.phone,c.email||null,c.address,c.postalcode||null,c.notes||null,JSON.stringify(product),JSON.stringify(price),qty,subtotal,discount,total,coupon).run();
-   for(const x of stored){const type=String(x.a.key).startsWith("sticker_")?"sticker":String(x.a.key).startsWith("shirt_base_")?"shirt_base_view":"shirt_final_view";await env.DB.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,object_key,content_type,size_bytes) VALUES(?,?,?,?,?,?)").bind(id,type,x.a.file.name||x.a.key,x.key,x.a.file.type,x.a.file.size).run()}
+   for(const asset of assets)await saveAssetChunks(env.DB,id,{type:String(asset.key).startsWith("sticker_")?"sticker":"shirt_final_view",key:asset.key,file:asset.file});
    for(const a of meta)await env.DB.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,source_url,metadata_json) VALUES(?,?,?,?,?)").bind(id,"sticker_metadata",a.name||"برچسب",a.sourceUrl||null,JSON.stringify({side:a.side,x:a.x,y:a.y,w:a.w,h:a.h,baseArea:a.baseArea,rotation:a.rotation})).run();
    await env.DB.prepare("INSERT INTO order_status_history(order_id,status,note) VALUES(?,?,?)").bind(id,"awaiting_payment_info","سفارش ثبت شد").run();
-   if(coupon){const ph=await hash(String(c.phone).replace(/\D/g,""));await env.DB.batch([env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE code=?").bind(coupon),env.DB.prepare("INSERT INTO coupon_uses(code,order_id,phone_hash) VALUES(?,?,?)").bind(coupon,id,ph)])}
-  }catch(e){for(const x of stored){try{await env.ASSETS.delete(x.key)}catch{}}try{await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run()}catch{}throw e}
+   if(coupon){const ph=await hash(String(c.phone).replace(/\\D/g,""));await env.DB.batch([env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE code=?").bind(coupon),env.DB.prepare("INSERT INTO coupon_uses(code,order_id,phone_hash) VALUES(?,?,?)").bind(coupon,id,ph)])}
+  }catch(e){try{await env.DB.prepare("DELETE FROM order_asset_chunks WHERE asset_id IN (SELECT id FROM order_assets WHERE order_id=?)").bind(id).run();await env.DB.prepare("DELETE FROM order_assets WHERE order_id=?").bind(id).run();await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run()}catch{}throw e}
   return json({ok:true,id,trackingCode:tracking,total,status:"awaiting_payment_info"},201)
  }
  return fail("مسیر عمومی پیدا نشد",404)
