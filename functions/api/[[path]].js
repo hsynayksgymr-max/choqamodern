@@ -1,7 +1,7 @@
 import {json,fail,rid,setting,saveSetting,hash,b64,adminOK} from "./_utils.js";
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
-const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=50*1024*1024;
+const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024;
 async function saveAssetChunks(db,orderId,asset){
  const inserted=await db.prepare("INSERT INTO order_assets(order_id,asset_type,asset_name,content_type,size_bytes) VALUES(?,?,?,?,?)").bind(orderId,asset.type,asset.file.name||asset.key,asset.file.type,asset.file.size).run();
  const assetId=inserted.meta?.last_row_id;if(!assetId)throw new Error("Missing asset row ID");
@@ -38,7 +38,7 @@ async function publicApi(path,req,env){
   const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES)return fail("هر فایل تصویر باید PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
   if(!["front","back","side"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی سه نمای تی‌شرت کامل نیستند");
   for(let i=0;i<meta.length;i++){if(assets.some(a=>a.key==="sticker_"+i))continue;const f=await remoteImage(meta[i].sourceUrl,"gallery-sticker-"+i);if(!f)return fail("فایل خام برچسب شماره "+(i+1)+" قابل ذخیره نیست؛ دوباره بارگذاری کنید");assets.push({key:"sticker_"+i,file:f})}
-  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>18)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۵۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
+  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>18)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۳۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
   const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side"]},price={base,baseDiscount,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
   try{
    await env.DB.prepare("INSERT INTO orders(id,tracking_code,customer_name,phone,email,address,postal_code,notes,product_json,pricing_json,quantity,subtotal,discount_amount,total_price,coupon_code,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment_info')").bind(id,tracking,c.fullname,c.phone,c.email||null,c.address,c.postalcode||null,c.notes||null,JSON.stringify(product),JSON.stringify(price),qty,subtotal,discount,total,coupon).run();
