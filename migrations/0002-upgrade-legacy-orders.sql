@@ -15,7 +15,7 @@ CREATE TABLE orders (
 );
 
 INSERT INTO orders(id,tracking_code,customer_name,phone,email,address,postal_code,notes,product_json,pricing_json,quantity,subtotal,discount_amount,total_price,status,created_at,updated_at)
-SELECT id,'CHQ-'||upper(substr(hex(randomblob(4)),1,8)),customer_name,phone,email,address,postal_code,notes,product_json,'{}',quantity,total_price,0,total_price,
+SELECT id,'CHQ-'||upper(substr(hex(randomblob(12)),1,8)),customer_name,phone,email,address,postal_code,notes,product_json,'{}',quantity,total_price,0,total_price,
  CASE status WHEN 'new' THEN 'awaiting_payment_info' WHEN 'confirmed' THEN 'awaiting_payment' WHEN 'completed' THEN 'delivered' ELSE status END,
  created_at,updated_at
 FROM orders_legacy;
