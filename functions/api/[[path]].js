@@ -105,8 +105,8 @@ async function publicApi(path,req,env){
   if(!sameOriginWriteRequest(req))return fail("درخواست ثبت سفارش از مبدأ نامعتبر رد شد.",403);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS public_order_rate_limits (ip_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)").run();
   const ipHash=await hash(req.headers.get("CF-Connecting-IP")||"unknown"),nowSeconds=Math.floor(Date.now()/1000);
-  const rate=await env.DB.prepare("SELECT window_start,attempts FROM public_order_rate_limits WHERE ip_hash=?").bind(ipHash).first();
-  if(rate&&Number(rate.window_start)>nowSeconds-3600&&Number(rate.attempts)>=12)return fail("برای جلوگیری از ثبت سفارش‌های تکراری، لطفاً یک ساعت دیگر دوباره تلاش کن.",429);
+  const limiter=await env.DB.prepare("SELECT window_start,attempts FROM public_order_rate_limits WHERE ip_hash=?").bind(ipHash).first();
+  if(limiter&&Number(limiter.window_start)>nowSeconds-3600&&Number(limiter.attempts)>=12)return fail("برای جلوگیری از ثبت سفارش‌های تکراری، لطفاً یک ساعت دیگر دوباره تلاش کن.",429);
   await env.DB.prepare("INSERT INTO public_order_rate_limits(ip_hash,window_start,attempts) VALUES(?,?,1) ON CONFLICT(ip_hash) DO UPDATE SET window_start=CASE WHEN public_order_rate_limits.window_start<=? THEN excluded.window_start ELSE public_order_rate_limits.window_start END,attempts=CASE WHEN public_order_rate_limits.window_start<=? THEN 1 ELSE public_order_rate_limits.attempts+1 END").bind(ipHash,nowSeconds,nowSeconds-3600,nowSeconds-3600).run();
   const requestBytes=Number(req.headers.get("content-length")||0);if(requestBytes>40*1024*1024)return fail("حجم درخواست سفارش بیش از حد مجاز است.",413);
   const form=await req.formData();const payload=JSON.parse(String(form.get("order")||"{}")),c=payload.customer||{},p=payload.product||{},qty=Math.floor(Number(payload.quantity)||0);
