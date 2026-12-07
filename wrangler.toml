@@ -10,4 +10,4 @@ database_id = "4b3eaf0e-cdef-4fa1-ba0a-8ee10e988392"
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/admin.html", "/qcm-console-74d9b21c.html"]
+run_worker_first = ["/api/*", "/admin.html", "/qcm-console-*"]
