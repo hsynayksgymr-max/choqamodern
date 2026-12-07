@@ -719,7 +719,10 @@
     <div class="toast" id="toast"></div>
     <div class="confetti-container" id="confetti"></div>
 
+    <div id="maintenance-gate"><div class="gate-card"><h2>چوقامدرن در حال به‌روزرسانی است</h2><p id="maintenance-message">فروشگاه موقتاً در حال تعمیرات است. لطفاً بعداً مراجعه کنید.</p></div></div>
     <div class="container">
+        <div class="live-strip" aria-live="polite"><span class="live-dot"></span><span>بازدیدکنندگان آنلاین:</span><strong class="live-number" id="online-count">—</strong><span>نفر</span></div>
+        <a class="tracking-link" href="/track.html">پیگیری سفارش با کد رهگیری ←</a>
         <section class="intro-panel glass-card" id="intro-panel" aria-labelledby="intro-title">
             <div class="intro-kicker">CHOQAMODERN • CUSTOM PRINT STUDIO</div>
             <h1 id="intro-title">لباس تو، امضای توئه.</h1>
@@ -862,6 +865,9 @@
                     <span class="price-tag" id="inv-sticker-cost">۰ تومان</span>
                 </div>
                 <div class="invoice-divider"></div>
+                <div class="coupon-tools"><input id="coupon-code" type="text" placeholder="کد تخفیف را وارد کنید" autocomplete="off"><button type="button" class="tool-chip" id="apply-coupon">اعمال کد تخفیف</button><button type="button" class="tool-chip" id="clear-coupon" hidden>حذف</button></div>
+                <div id="coupon-feedback" class="hint-box" hidden></div>
+                <div class="invoice-row discount" id="coupon-discount-row" style="display:none"><span>تخفیف کد</span><span id="coupon-discount-value">۰ تومان</span></div>
                 <div class="invoice-total">
                     <span>مبلغ قابل پرداخت</span>
                     <span class="price-tag" id="inv-total" style="color: var(--success);">۱,۴۹۷,۰۰۰ تومان</span>
@@ -882,10 +888,6 @@
                     <input type="tel" id="phone" placeholder="مثال: 09121234567">
                 </div>
                 <div class="form-group">
-                    <label>شماره واتساپ</label>
-                    <input type="tel" id="whatsapp" placeholder="اگر متفاوت است">
-                </div>
-                <div class="form-group">
                     <label>ایمیل (اختیاری)</label>
                     <input type="email" id="email" placeholder="example@mail.com">
                 </div>
@@ -904,22 +906,9 @@
                 </div>
             </div>
         </div>
-
-        
-        <div class="glass-card" id="orders-panel">
-            <div class="section-title">مدیریت سفارش‌های این مرورگر</div>
-            <div class="orders-actions">
-                <button type="button" class="tool-chip" id="show-orders">نمایش سفارش‌ها</button>
-                <button type="button" class="tool-chip" id="export-orders">خروجی JSON سفارش‌ها</button>
-            </div>
-            <div id="orders-list" class="orders-list" hidden></div>
-            
-        </div>
-        
-        
-        <div class="submit-wrapper" id="submit-wrapper">
+<div class="submit-wrapper" id="submit-wrapper">
             <button class="submit-btn">
-                ثبت نهایی و ارسال به واتساپ
+                ثبت نهایی سفارش
             </button>
         </div>
     </div>
@@ -998,3 +987,14 @@
                 left: 0;
                 height: 100%;
                 width: 0%;
+                background: linear-gradient(90deg, #d4af37, #f4d77a, #d4af37);
+                border-radius: 10px;
+                animation: progressFill 3.5s ease-out forwards;
+                box-shadow: 0 0 10px rgba(212, 175, 55, 0.8);
+            "></div>
+        </div>
+    </div>
+
+    <style>
+        @keyframes splashPulse {
+            0% { opacity: 0.5; transform: scale(1); }
