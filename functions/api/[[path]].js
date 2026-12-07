@@ -17,7 +17,32 @@ async function loadAssetChunks(db,assetId){
  let offset=0;for(const part of parts){merged.set(part,offset);offset+=part.byteLength;}return merged;
 }
 
-async function remoteImage(url,name){let u;try{u=new URL(url)}catch{return null}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return null;const r=await fetch(u.toString());if(!r.ok)return null;const blob=await r.blob();if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;return new File([blob],name,{type:blob.type})}
+async function readLimitedBlob(response,maxBytes){
+ const reader=response.body?.getReader();if(!reader)throw new Error("Empty image response");
+ const parts=[];let total=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   total+=value.byteLength;
+   if(total>maxBytes){await reader.cancel();throw new Error("Image size limit exceeded");}
+   parts.push(value);
+  }
+ }finally{try{reader.releaseLock()}catch{}}
+ return new Blob(parts,{type:response.headers.get("content-type")||""});
+}
+async function remoteImage(url,name){
+ let u;try{u=new URL(url)}catch{return null}
+ if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return null;
+ try{
+  const response=await fetch(u.toString(),{redirect:"error"});
+  if(!response.ok)return null;
+  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
+  if(length>MAX_IMAGE_BYTES||!/^image\/(png|jpeg|webp)$/i.test(type))return null;
+  const blob=await readLimitedBlob(response,MAX_IMAGE_BYTES);
+  if(!imageTypes.has(blob.type)||blob.size>MAX_IMAGE_BYTES)return null;
+  return new File([blob],name,{type:blob.type});
+ }catch{return null}
+}
 async function authApi(path,req,env){
  const method=req.method;
  if(path==="me"&&method==="GET")return json({authenticated:await verifyAdminSession(req,env.DB),username:"admin"});
@@ -57,7 +82,17 @@ async function publicApi(path,req,env){
  if(path==="presence"&&req.method==="POST"){const b=await req.json();const id=String(b.visitorId||"");if(!/^[a-f0-9-]{24,64}$/i.test(id))return fail("شناسه بازدید معتبر نیست");const now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO presence(visitor_id,last_seen) VALUES(?,?) ON CONFLICT(visitor_id) DO UPDATE SET last_seen=excluded.last_seen").bind(id,now).run();await env.DB.prepare("DELETE FROM presence WHERE last_seen < ?").bind(now-120).run();const r=await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE last_seen>=?").bind(now-90).first();return json({online:r?.n||0})}
  if(path==="track"&&req.method==="GET"){const code=new URL(req.url).searchParams.get("code")?.trim().toUpperCase();if(!code)return fail("کد پیگیری را وارد کنید");const o=await env.DB.prepare("SELECT id,tracking_code,customer_name,quantity,total_price,status,payment_deadline,cancellation_reason,created_at,updated_at FROM orders WHERE tracking_code=?").bind(code).first();if(!o)return fail("سفارشی با این کد پیدا نشد",404);const h=await env.DB.prepare("SELECT status,note,changed_at FROM order_status_history WHERE order_id=? ORDER BY changed_at").bind(o.id).all();const messages={awaiting_payment_info:"در حال ارسال اطلاعات بانکی توسط ادمین به شماره تلفن شما برای پرداخت مبلغ محصول",awaiting_payment:"اطلاعات پرداخت ارسال شده؛ منتظر تأیید پرداخت هستیم",printing:"در حال چاپ طرح روی تی‌شرت انتخابی",shipped:"در حال ارسال",delivered:"تحویل داده شده",cancelled:o.cancellation_reason||"سفارش لغو شده است"};return json({trackingCode:o.tracking_code,quantity:o.quantity,total:o.total_price,status:o.status,statusText:messages[o.status]||"در حال بررسی",paymentDeadline:o.payment_deadline,cancellationReason:o.cancellation_reason,createdAt:o.created_at,updatedAt:o.updated_at,history:h.results||[]})}
  if(path==="coupons/validate"&&req.method==="POST"){const b=await req.json();const code=String(b.code||"").trim().toUpperCase(),amount=Math.max(0,Math.floor(Number(b.subtotal)||0));const c=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!c)return fail("کد تخفیف معتبر یا فعال نیست");const now=new Date().toISOString();if((c.starts_at&&now<c.starts_at)||(c.expires_at&&now>c.expires_at))return fail("کد تخفیف خارج از بازه اعتبار است");if(amount<c.min_order)return fail("مبلغ سفارش به حداقل خرید این کد نمی‌رسد");if(c.max_uses!==null&&c.used_count>=c.max_uses)return fail("ظرفیت استفاده از این کد تمام شده است");let discount=c.discount_type==="percent"?Math.floor(amount*c.discount_value/100):c.discount_value;if(c.max_discount!==null)discount=Math.min(discount,c.max_discount);return json({valid:true,code,discount:Math.min(amount,discount)})}
- if(path==="image-proxy"&&req.method==="GET"){let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir")return fail("میزبان تصویر مجاز نیست",403);const r=await fetch(u.toString());if(!r.ok)return new Response("Image unavailable",{status:r.status});const type=r.headers.get("content-type")||"";if(!/^image\/(png|jpeg|webp|avif)$/i.test(type))return fail("فرمت تصویر پشتیبانی نمی‌شود",415);const len=Number(r.headers.get("content-length")||0);if(len>8*1024*1024)return fail("حجم تصویر بیش از حد مجاز است",413);return new Response(r.body,{headers:{"content-type":type,"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})}
+ if(path==="image-proxy"&&req.method==="GET"){
+  let u;try{u=new URL(new URL(req.url).searchParams.get("url"))}catch{return fail("آدرس تصویر معتبر نیست")}
+  if(u.protocol!=="https:"||u.hostname!=="s6.uupload.ir"||u.username||u.password)return fail("میزبان تصویر مجاز نیست",403);
+  let response;try{response=await fetch(u.toString(),{redirect:"error"})}catch{return fail("دریافت تصویر از میزبان مجاز ناموفق بود",502)}
+  if(!response.ok)return new Response("Image unavailable",{status:response.status});
+  const type=response.headers.get("content-type")||"",length=Number(response.headers.get("content-length")||0);
+  if(!/^image\/(png|jpeg|webp|avif)$/i.test(type))return fail("فرمت تصویر پشتیبانی نمی‌شود",415);
+  if(length>8*1024*1024)return fail("حجم تصویر بیش از حد مجاز است",413);
+  let blob;try{blob=await readLimitedBlob(response,8*1024*1024)}catch{return fail("حجم تصویر بیش از حد مجاز است",413)}
+  return new Response(blob,{headers:{"content-type":blob.type||type,"content-length":String(blob.size),"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})
+ }
  if(path==="orders"&&req.method==="POST"){
   const requestBytes=Number(req.headers.get("content-length")||0);if(requestBytes>40*1024*1024)return fail("حجم درخواست سفارش بیش از حد مجاز است.",413);
   const form=await req.formData();const payload=JSON.parse(String(form.get("order")||"{}")),c=payload.customer||{},p=payload.product||{},qty=Math.floor(Number(payload.quantity)||0);
