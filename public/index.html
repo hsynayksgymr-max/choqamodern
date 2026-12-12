@@ -1564,6 +1564,20 @@ function handleFiles(fileList){
 }
 
 function resetDesign(){state.artworks=[];$("previews").innerHTML="";shirtLayer.innerHTML="";state.selected=null;updateUploadUI();invoice();toast("محیط طراحی بازنشانی شد");}
+async function loadDirectCorsImage(url,label){
+  if(!/^https:\/\/cdn\.imgurl\.ir\/uploads\//i.test(String(url||"")))throw new Error("میزبان این تصویر اجازه بارگذاری مستقیم را ندارد.");
+  const img=new Image();
+  img.crossOrigin="anonymous";
+  img.referrerPolicy="no-referrer";
+  img.decoding="async";
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error("پاسخ مستقیم میزبان در زمان مناسب نرسید.")),6000);
+    img.onload=()=>{clearTimeout(timer);resolve();};
+    img.onerror=()=>{clearTimeout(timer);reject(new Error("میزبان تصویر اجازه CORS برای ساخت سفارش را نمی‌دهد."));};
+    img.src=url;
+  });
+  return img;
+}
 async function loadImageForCanvas(url,label="تصویر"){
   const source=String(url||"").trim();
   const requestUrl=imageDeliveryUrl(source);
@@ -1582,12 +1596,23 @@ async function loadImageForCanvas(url,label="تصویر"){
   try{
     response=await fetch(requestUrl);
   }catch(error){
+    if(/^https:\/\/cdn\.imgurl\.ir\/uploads\//i.test(source)){
+      try{return await loadDirectCorsImage(source,label)}catch(directError){
+        throw new Error("دریافت "+label+" از پراکسی و لینک مستقیم ناموفق بود. پراکسی: "+String(error?.message||"خطای شبکه")+"؛ مستقیم: "+String(directError?.message||"خطای CORS"));
+      }
+    }
     throw new Error("دریافت "+label+" از مسیر تصاویر ناموفق بود. اتصال یا دسترسی میزبان تصویر را بررسی کنید. "+String(error?.message||""));
   }
   if(!response.ok){
     let detail="";
     try{detail=(await response.clone().text()).replace(/\\s+/g," ").slice(0,180);}catch(_){}
-    throw new Error("بارگذاری "+label+" ناموفق بود (HTTP "+response.status+"). "+(detail||"میزبان تصویر فایل را ارائه نکرد."));
+    const proxyError="HTTP "+response.status+" "+(detail||"میزبان تصویر فایل را ارائه نکرد.");
+    if(/^https:\/\/cdn\.imgurl\.ir\/uploads\//i.test(source)){
+      try{return await loadDirectCorsImage(source,label)}catch(directError){
+        throw new Error("بارگذاری "+label+" از پراکسی و لینک مستقیم ناموفق بود. پراکسی: "+proxyError+"؛ مستقیم: "+String(directError?.message||"خطای CORS"));
+      }
+    }
+    throw new Error("بارگذاری "+label+" ناموفق بود ("+proxyError+")");
   }
   const type=String(response.headers.get("content-type")||"").split(";")[0].toLowerCase();
   if(!type.startsWith("image/")){
