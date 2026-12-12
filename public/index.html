@@ -1854,22 +1854,32 @@ function warmImage(url,priority){
     const finish=ok=>{
       if(settled)return;settled=true;clearTimeout(timeoutId);entry.loaded=ok;entry.failed=!ok;resolve(ok);
     };
+    const directCorsFallback=()=>{
+      if(!/^https:\/\/cdn\.imgurl\.ir\/uploads\//i.test(original)){finish(false);return;}
+      const direct=new Image();entry.image=direct;direct.decoding="async";
+      direct.crossOrigin="anonymous";direct.referrerPolicy="no-referrer";
+      try{direct.fetchPriority=priority||"low";}catch(_){}
+      direct.onload=()=>finish(true);
+      direct.onerror=()=>finish(false);
+      direct.src=original;
+    };
     const load=()=>{
       const img=new Image();entry.image=img;img.decoding="async";img.referrerPolicy="no-referrer";
       try{img.fetchPriority=priority||"low";}catch(_){}
       img.onload=()=>finish(true);
       img.onerror=()=>{
         if(attempt++===0){
-          // Retry once with a fresh URL so a transient CDN/edge failure isn't cached as final.
+          // First retry the same-origin Worker proxy with a fresh cache key.
           const src=imageDeliveryUrl(original);
           img.src=src+(src.includes("?")?"&":"?")+"retry=1";
           return;
         }
-        finish(false);
+        // If the CDN itself supports CORS, keep the direct image for Canvas reuse.
+        directCorsFallback();
       };
       img.src=imageDeliveryUrl(original);
     };
-    timeoutId=setTimeout(()=>finish(false),10000);
+    timeoutId=setTimeout(()=>finish(false),12000);
     load();
   });
   warmedImages.set(original,entry);
