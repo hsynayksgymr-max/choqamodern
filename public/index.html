@@ -1599,7 +1599,7 @@ function renderStickerGallery(){
 function createAmbientParticles(){
   const host=$("particles");
   if(!host||host.childElementCount)return;
-  if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 700px), (pointer: coarse)").matches)return;
   for(let i=0;i<24;i++){
     const dot=document.createElement("i");dot.className="particle";
     const size=2+Math.random()*3;
@@ -1631,7 +1631,7 @@ function setup(){
   $("brand-typing").textContent="چوقامدرن";
   const splashText=$("splash-text");
   if(splashText)splashText.textContent="چوقامدرن؛ استودیوی چاپ اختصاصی";
-  updateShirt();
+  initialShirtLoad=updateShirt();
   document.querySelectorAll(".size-btn").forEach(b=>b.addEventListener("click",()=>setSize(b.dataset.size)));
   $("shirt-model").addEventListener("change",e=>{state.productId=e.target.value;invoice();});
   $("shirt-color").addEventListener("change",e=>{state.color=e.target.value;updateShirt();});
@@ -1671,19 +1671,16 @@ function setup(){
   window.addEventListener("scroll",updateFloatingVisibility,{passive:true});
   window.addEventListener("resize",updateFloatingVisibility);
   updateFloatingVisibility();
-  // منبع ویدیو از تنظیمات ابتدای اسکریپت خوانده می‌شود.
+  // ویدیوی معرفی فقط با درخواست کاربر بارگذاری می‌شود تا ورود موبایل سبک بماند.
   const introVideo=$("intro-video-player");
   if(introVideo){
     const source=introVideo.querySelector("source");
-    if(source && source.getAttribute("src")!==CONFIG.videoUrl){
-      source.src=CONFIG.videoUrl; introVideo.load();
-    }
-    introVideo.play().catch(()=>{/* برخی مرورگرها autoplay را مسدود می‌کنند؛ کنترل پخش در دسترس است. */});
+    if(source && source.getAttribute("src")!==CONFIG.videoUrl)source.src=CONFIG.videoUrl;
+    introVideo.preload="none";
   }
   $("apply-coupon").onclick=applyCoupon;
   $("clear-coupon").onclick=clearCoupon;
   $("submit-wrapper").querySelector("button").onclick=submitOrder;
-  loadStorefront();
   startPresence();
   document.addEventListener("keydown",e=>{
     const tag=(e.target&&e.target.tagName||"").toLowerCase();
