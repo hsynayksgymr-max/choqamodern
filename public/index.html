@@ -814,7 +814,8 @@
              <div class="studio-toolbar">
                 <button type="button" class="tool-chip active" id="view-front">نمای جلو</button>
                 <button type="button" class="tool-chip" id="view-back">نمای پشت</button>
-                <button type="button" class="tool-chip" id="view-side">نمای کناره / کنار آستین</button>
+                <button type="button" class="tool-chip" id="view-side">نمای کناره / آستین راست</button>
+                <button type="button" class="tool-chip" id="view-left">نمای آستین چپ</button>
                 <button type="button" class="tool-chip" id="reset-design">بازنشانی طرح‌ها</button>
              </div>
 
@@ -837,7 +838,7 @@
         <div class="glass-card">
             <div class="section-title">مشخصات تی‌شرت و چاپ</div>
             <div class="form-grid">
-                <div class="form-group"><label for="shirt-model">مدل تی‌شرت</label><select id="shirt-model"><option value="classic">تی‌شرت پنبه‌ای کلاسیک</option></select></div>
+                <div class="form-group"><label for="shirt-model">مدل تی‌شرت</label><select id="shirt-model"><option value="classic">تی‌شرت نخی کلاسیک</option></select></div>
                 <div class="form-group">
                     <label for="shirt-color">رنگ تی‌شرت</label>
                     <select id="shirt-color">
@@ -853,16 +854,7 @@
                 <div class="form-group">
                     <label for="fabric">جنس پارچه</label>
                     <select id="fabric">
-                        <option value="cotton">نخی پنبه‌ای</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="print-place">محل چاپ</label>
-                    <select id="print-place">
-                        <option value="front">جلوی تی‌شرت</option>
-                        <option value="back">پشت تی‌شرت</option>
-                        <option value="side">کناره تی‌شرت (نزدیک آستین)</option>
-                        <option value="both">جلو و پشت</option>
+                        <option value="cotton">نخی معمولی</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -1202,7 +1194,7 @@ input:disabled, select:disabled, textarea:disabled {
    تعرفه‌ها و قیمت‌ها — فقط اعداد این بخش را تغییر بده.
    همه مبالغ به تومان هستند.
    base: قیمت پایه | discount: تخفیف | sizeExtra: اضافه‌قیمت سایز
-   fabricExtra: اضافه‌قیمت جنس | printExtra: هزینه محل چاپ
+   fabricExtra: اضافه‌قیمت جنس | printExtra: تعرفه موقعیت چاپ
    extraArtwork: هزینه هر طرح اضافه و مبنای تغییر اندازه طرح
    ========================================================= */
 const MIN_STICKER_PRICE = 100; // حداقل هزینه قطعی هر برچسب، مستقل از تعرفه و تخفیف
@@ -1233,24 +1225,24 @@ const CONFIG = {
     red:{name:"قرمز",hex:"#b92532"},
     white:{name:"سفید",hex:"#f7f7f5"}
   },
-  fabrics:{cotton:"نخی پنبه‌ای"},
-  printPlaces:{front:"جلو",back:"پشت",side:"کناره نزدیک آستین",both:"جلو و پشت"}
+  fabrics:{cotton:"نخی معمولی"},
+  printPlaces:{front:"جلو",back:"پشت",side:"آستین چپ و راست",both:"جلو و پشت"}
 };
 
 /* =========================================================
    لینک مستقیم عکس تی‌شرت‌ها (همه تصاویر باید مربع ۱:۱ باشند)
-   برای هر رنگ، لینک‌های فعلیِ نمای جلو ثبت شده‌اند؛ عکس‌های پشت و کناره را بعداً اضافه می‌کنیم.
-   پیشنهاد: عکس محصول با پس‌زمینه شفاف یا سفید، لباس وسط کادر؛ هر سه زاویه باید از یک رنگ و مدل باشند.
+   برای هر رنگ، چهار نمای جلو، پشت، آستین راست و آستین چپ ثبت شده‌اند.
+   پیشنهاد: عکس محصول با پس‌زمینه شفاف یا سفید و لباس وسط کادر باشد؛ هر چهار نما باید از یک رنگ و مدل باشند.
    برای خروجی سفارش، هاست تصویر باید اجازه CORS بدهد.
    ========================================================= */
 const TSHIRT_IMAGES = {
-  navy: { front: "https://s6.uupload.ir/files/file_00000000fe3881f484c69802cff0d6a8_m1lz.png", back: "https://s6.uupload.ir/files/file_00000000f388821089ae2b59af2f60c7_35nd.png", side: "https://s6.uupload.ir/files/file_000000002d208243b252fe043b514653_cmvc.png" },
-  mocha: { front: "https://s6.uupload.ir/files/file_00000000f76c8243841f8e2c1f972e93_ywkn.png", back: "https://s6.uupload.ir/files/file_0000000090c881f49ee97951930eab50_1597.png", side: "https://s6.uupload.ir/files/file_00000000270081f489bb2e22053f5c48_nfjf.png" },
-  green: { front: "https://s6.uupload.ir/files/file_000000006cc881f4aa6df63719111656_41mu.png", back: "https://s6.uupload.ir/files/file_00000000a6ac81f48bef8e8ff12f02e1_g6wc.png", side: "https://s6.uupload.ir/files/file_00000000f78082469f8f81fdbcca7ba2_ikim.png" },
-  brown: { front: "https://s6.uupload.ir/files/file_0000000033d881f483dc12fc856087a0_tpr6.png", back: "https://s6.uupload.ir/files/file_00000000eb1081f4b961e7f306bf261a_6dpd.png", side: "https://s6.uupload.ir/files/file_0000000057948243bbbf0693b1589edc_hhye.png" },
-  black: { front: "https://s6.uupload.ir/files/file_000000000f488243bf188ae907ff5209_un50.png", back: "https://s6.uupload.ir/files/file_000000009784822f928782f51726e44a_bcnr.png", side: "https://s6.uupload.ir/files/file_00000000e8a4824396fbe68346a5240f_qvpu.png" },
-  red: { front: "https://s6.uupload.ir/files/file_00000000166482468065becd77abb09c_ro.png", back: "https://s6.uupload.ir/files/file_000000005c748246a401099c1e4fa64c_pkp.png", side: "https://s6.uupload.ir/files/file_00000000569c8210a7cd6d9d2081d733_2ce.png" },
-  white: { front: "https://s6.uupload.ir/files/file_0000000088d48246abb6c480fcaeafa7_2c4e.png", back: "https://s6.uupload.ir/files/file_00000000b92c82109589fcddcd02ad39_edj6.png", side: "https://s6.uupload.ir/files/file_00000000305081f49da565e06d3a9609_eepb.png" }
+  navy: { front: "https://s6.uupload.ir/files/file_00000000fe3881f484c69802cff0d6a8_m1lz.png", back: "https://s6.uupload.ir/files/file_00000000f388821089ae2b59af2f60c7_35nd.png", side: "https://s6.uupload.ir/files/file_000000002d208243b252fe043b514653_cmvc.png", left: "https://cdn.imgurl.ir/uploads/a91403_.jpg" },
+  mocha: { front: "https://s6.uupload.ir/files/file_00000000f76c8243841f8e2c1f972e93_ywkn.png", back: "https://s6.uupload.ir/files/file_0000000090c881f49ee97951930eab50_1597.png", side: "https://s6.uupload.ir/files/file_00000000270081f489bb2e22053f5c48_nfjf.png", left: "https://cdn.imgurl.ir/uploads/t029224_.png" },
+  green: { front: "https://s6.uupload.ir/files/file_000000006cc881f4aa6df63719111656_41mu.png", back: "https://s6.uupload.ir/files/file_00000000a6ac81f48bef8e8ff12f02e1_g6wc.png", side: "https://s6.uupload.ir/files/file_00000000f78082469f8f81fdbcca7ba2_ikim.png", left: "https://cdn.imgurl.ir/uploads/941486_.jpg" },
+  brown: { front: "https://s6.uupload.ir/files/file_0000000033d881f483dc12fc856087a0_tpr6.png", back: "https://s6.uupload.ir/files/file_00000000eb1081f4b961e7f306bf261a_6dpd.png", side: "https://s6.uupload.ir/files/file_0000000057948243bbbf0693b1589edc_hhye.png", left: "https://cdn.imgurl.ir/uploads/a5427_.jpg" },
+  black: { front: "https://s6.uupload.ir/files/file_000000000f488243bf188ae907ff5209_un50.png", back: "https://s6.uupload.ir/files/file_000000009784822f928782f51726e44a_bcnr.png", side: "https://s6.uupload.ir/files/file_00000000e8a4824396fbe68346a5240f_qvpu.png", left: "https://cdn.imgurl.ir/uploads/s63048_.jpg" },
+  red: { front: "https://s6.uupload.ir/files/file_00000000166482468065becd77abb09c_ro.png", back: "https://s6.uupload.ir/files/file_000000005c748246a401099c1e4fa64c_pkp.png", side: "https://s6.uupload.ir/files/file_00000000569c8210a7cd6d9d2081d733_2ce.png", left: "https://cdn.imgurl.ir/uploads/c92848_.jpg" },
+  white: { front: "https://s6.uupload.ir/files/file_0000000088d48246abb6c480fcaeafa7_2c4e.png", back: "https://s6.uupload.ir/files/file_00000000b92c82109589fcddcd02ad39_edj6.png", side: "https://s6.uupload.ir/files/file_00000000305081f49da565e06d3a9609_eepb.png", left: "https://cdn.imgurl.ir/uploads/o302724_.png" }
 };
 
 /* =========================================================
@@ -1266,9 +1258,13 @@ const STICKER_GALLERY = [
   {name:"طرح 5",url:"https://s6.uupload.ir/files/file_000000009cec8210bb186e430f402c64_j7gm.png"}
 ];
 const $ = id => document.getElementById(id);
-const state = {artworks:[], productId:"classic", size:"L", color:"white", fabric:"cotton", place:"front", view:"front", selected:null, quantity:1, couponCode:"", couponDiscount:0, couponSubtotal:null};
+const state = {artworks:[], productId:"classic", size:"L", color:"white", fabric:"cotton", view:"front", selected:null, quantity:1, couponCode:"", couponDiscount:0, couponSubtotal:null};
 const fmt = n => Math.round(n).toLocaleString("fa-IR") + " تومان";
-function imageDeliveryUrl(url){const v=String(url||"").trim();return v.startsWith("https://s6.uupload.ir/")?"/api/image-proxy?url="+encodeURIComponent(v):v;}
+function imageDeliveryUrl(url){
+ const v=String(url||"").trim();
+ return /^https:\/\/(?:s6\.uupload\.ir\/files\/|cdn\.imgurl\.ir\/uploads\/)/i.test(v)
+   ? "/api/image-proxy?url="+encodeURIComponent(v) : v;
+}
 function setSplashProgress(value,message){const p=$("splash-progress"),t=$("splash-status"),n=Math.max(0,Math.min(100,Math.round(value)));if(p){p.style.width=n+"%";p.setAttribute("aria-valuenow",String(n));}if(t&&message)t.textContent=message;}
 function hideSplash(){const el=$("splash-screen");if(!el)return;el.style.opacity="0";el.style.visibility="hidden";setTimeout(()=>el.remove(),500);}
 let initialShirtLoad=Promise.resolve(true);
@@ -1296,11 +1292,19 @@ function updateShirt(){
   $("view-front").classList.toggle("active",state.view==="front");
   $("view-back").classList.toggle("active",state.view==="back");
   $("view-side").classList.toggle("active",state.view==="side");
+  $("view-left").classList.toggle("active",state.view==="left");
   document.querySelectorAll(".sticker-item").forEach(el=>{
     el.style.display=(el.dataset.side===state.view)?"block":"none";
   });
-  const viewNames={front:"جلو",back:"پشت",side:"کناره نزدیک آستین"};
+  const viewNames={front:"جلو",back:"پشت",side:"آستین راست",left:"آستین چپ"};
   showcase.setAttribute("aria-label",`نمای ${viewNames[state.view]||state.view} تی‌شرت ${CONFIG.colors[state.color].name}`);
+}
+function derivePrintPlace(artworks=state.artworks){
+  const zones=new Set(artworks.map(a=>a.side==="left"||a.side==="side"?"side":a.side).filter(v=>["front","back","side"].includes(v)));
+  if(zones.has("front")&&zones.has("back"))return "both";
+  if(zones.has("side"))return "side";
+  if(zones.has("back"))return "back";
+  return "front";
 }
 function calc(){
   const q=Math.max(1,Math.min(100,Number($("quantity").value)||1));
@@ -1311,8 +1315,9 @@ function calc(){
   const size=Math.max(0,Number(CONFIG.pricing.sizeExtra[state.size])||0);
   const color=Math.max(0,Number(CONFIG.pricing.colorExtra[state.color])||0);
   const fabric=Math.max(0,Number(CONFIG.pricing.fabricExtra[state.fabric])||0);
-  const place=Math.max(0,Number(CONFIG.pricing.printExtra[state.place])||0);
-  const placeRateRaw=Number(CONFIG.pricing.printRates?.[state.place]??1);
+  const placementKey=derivePrintPlace();
+  const place=Math.max(0,Number(CONFIG.pricing.printExtra[placementKey])||0);
+  const placeRateRaw=Number(CONFIG.pricing.printRates?.[placementKey]??1);
   const placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
   const configuredRate=Math.max(0,Number(CONFIG.pricing.extraArtwork)||0);
   const standardPrintCost=Math.max(MIN_STICKER_PRICE,Math.round(configuredRate*placeRate));
@@ -1347,7 +1352,7 @@ function invoice(){
   if(stickerLabel)stickerLabel.textContent="هزینه چاپ طرح‌ها (حداقل ۱۰۰ تومان برای هر طرح)";
   let details=$("invoice-extras");
   if(!details){details=document.createElement("div");details.id="invoice-extras";$("inv-total").closest(".invoice-box").insertBefore(details,$("inv-total").closest(".invoice-total"));}
-  details.innerHTML=`<div class="invoice-row extra"><span>تفاوت قیمت رنگ</span><span>${fmt(p.color*p.quantity)}</span></div><div class="invoice-row extra"><span>افزایش جنس پارچه</span><span>${fmt(p.fabric*p.quantity)}</span></div><div class="invoice-row extra"><span>هزینه محل چاپ</span><span>${fmt(p.place*p.quantity)}</span></div><div class="invoice-row extra"><span>هزینه ارسال</span><span>${fmt(p.shipping*p.quantity)}</span></div><div class="invoice-row"><span>قیمت هر عدد پس از تخفیف و اضافات</span><span>${fmt(p.unit)}</span></div><div class="invoice-row"><span>تعداد</span><span>${p.quantity.toLocaleString("fa-IR")} عدد</span></div>`;
+  details.innerHTML=`<div class="invoice-row extra"><span>تفاوت قیمت رنگ</span><span>${fmt(p.color*p.quantity)}</span></div><div class="invoice-row extra"><span>افزایش جنس پارچه</span><span>${fmt(p.fabric*p.quantity)}</span></div><div class="invoice-row extra"><span>تعرفه موقعیت طرح‌ها</span><span>${fmt(p.place*p.quantity)}</span></div><div class="invoice-row extra"><span>هزینه ارسال</span><span>${fmt(p.shipping*p.quantity)}</span></div><div class="invoice-row"><span>قیمت هر عدد پس از تخفیف و اضافات</span><span>${fmt(p.unit)}</span></div><div class="invoice-row"><span>تعداد</span><span>${p.quantity.toLocaleString("fa-IR")} عدد</span></div>`;
   const finalTotal=Math.max(0,p.total-(state.couponDiscount||0));
   $("coupon-discount-row").style.display=state.couponDiscount>0?"flex":"none";
   $("coupon-discount-value").textContent="− "+fmt(state.couponDiscount||0);
@@ -1522,7 +1527,7 @@ function resetDesign(){state.artworks=[];$("previews").innerHTML="";shirtLayer.i
 function loadImageForCanvas(url){
   return new Promise((resolve,reject)=>{
     const img=new Image();
-    const proxy=/^https:\/\/s6\.uupload\.ir\//i.test(url)?('/api/image-proxy?url='+encodeURIComponent(url)):url;
+    const proxy=imageDeliveryUrl(url);
     if(/^https?:\/\//i.test(proxy))img.crossOrigin="anonymous";
     img.onload=()=>resolve(img);
     img.onerror=()=>reject(new Error("بارگذاری تصویر برای ساخت پیش‌نمایش سفارش ناموفق بود. لینک تصویر را بررسی کنید."));
@@ -1581,13 +1586,13 @@ async function submitOrder(){
   $("loading").classList.add("active");
   try{
     const form=new FormData();
-    for(const view of ['front','back','side']){const image=await makeComposite(view);form.append('shirt_'+view,image,`shirt-${view}.png`);}
+    for(const view of ['front','back','side','left']){const image=await makeComposite(view);form.append('shirt_'+view,image,`shirt-${view}.png`);}
     const artworks=state.artworks.map(a=>({name:a.name,side:a.side,x:a.x/Math.max(1,shirtLayer.clientWidth),y:a.y/Math.max(1,shirtLayer.clientHeight),w:a.w/Math.max(1,shirtLayer.clientWidth),h:a.h/Math.max(1,shirtLayer.clientHeight),baseArea:(a.baseArea||a.w*a.h)/Math.max(1,shirtLayer.clientWidth*shirtLayer.clientHeight),rotation:a.rotation,sourceUrl:/^https?:/i.test(a.src)?a.src:null}));
     for(let i=0;i<state.artworks.length;i++){
       const a=state.artworks[i];let blob;try{blob=await (await fetch(a.src)).blob();}catch(_){if(!/^https:\/\/s6\.uupload\.ir\//i.test(a.src))throw new Error(`فایل خام برچسب «${a.name}» قابل دریافت نیست؛ لطفاً آن را دوباره از گالری خود بارگذاری کنید.`);continue;}
       if(!blob.type.startsWith('image/'))throw new Error('یکی از فایل‌های برچسب تصویر معتبر نیست');form.append('sticker_'+i,blob,a.name||`sticker-${i}.png`);
     }
-    const price=calc();form.append('order',JSON.stringify({customer,product:{productId:state.productId,color:state.color,size:state.size,fabric:state.fabric,place:state.place,artworkCount:state.artworks.length},quantity:price.quantity,couponCode:state.couponCode,artworks,shirtSourceUrls:TSHIRT_IMAGES[state.color]||{}}));
+    const price=calc();form.append('order',JSON.stringify({customer,product:{productId:state.productId,color:state.color,size:state.size,fabric:state.fabric,place:derivePrintPlace(),artworkCount:state.artworks.length},quantity:price.quantity,couponCode:state.couponCode,artworks,shirtSourceUrls:TSHIRT_IMAGES[state.color]||{}}));
     const response=await fetch('/api/orders',{method:'POST',body:form});const result=await response.json();if(!response.ok)throw new Error(result.error||'ثبت سفارش انجام نشد');
     toast('سفارش با موفقیت ثبت شد','success');alert(`سفارش شما ثبت شد!\nکد پیگیری: ${result.trackingCode}\nاین کد را برای پیگیری سفارش نگه دارید.`);window.location.href='/track.html?code='+encodeURIComponent(result.trackingCode);
   }catch(e){console.error(e);toast(e.message||'خطا در ثبت سفارش','error');}
@@ -1626,7 +1631,7 @@ function createAmbientParticles(){
 }
 
 async function loadStorefront(){
-  try{const r=await fetch('/api/storefront');if(!r.ok)return;const d=await r.json();if(d.pricing){Object.assign(CONFIG.pricing,d.pricing);const products=(d.pricing.products||[]).filter(x=>x.active!==false);const sel=$("shirt-model");if(sel&&products.length){sel.innerHTML="";for(const p of products){const o=document.createElement("option");o.value=p.id;o.textContent=p.name+" · "+fmt(p.price);sel.append(o)}state.productId=products[0].id;}invoice();}if(d.maintenance?.enabled){$("maintenance-message").textContent=d.maintenance.message||'فروشگاه موقتاً در حال تعمیرات است.';$("maintenance-gate").classList.add('active');$("submit-wrapper").style.display='none';}}
+  try{const r=await fetch('/api/storefront');if(!r.ok)return;const d=await r.json();if(d.pricing){Object.assign(CONFIG.pricing,d.pricing);const products=(d.pricing.products||[]).filter(x=>x.active!==false);const sel=$("shirt-model");if(sel&&products.length){sel.innerHTML="";for(const p of products){const o=document.createElement("option");o.value=p.id;o.textContent=(p.id==="classic"?"تی‌شرت نخی کلاسیک":p.name)+" · "+fmt(p.price);sel.append(o)}state.productId=products[0].id;}invoice();}if(d.maintenance?.enabled){$("maintenance-message").textContent=d.maintenance.message||'فروشگاه موقتاً در حال تعمیرات است.';$("maintenance-gate").classList.add('active');$("submit-wrapper").style.display='none';}}
   catch(e){console.warn('Storefront settings unavailable',e);}
 }
 function startPresence(){
@@ -1648,11 +1653,11 @@ function setup(){
   $("shirt-model").addEventListener("change",e=>{state.productId=e.target.value;invoice();});
   $("shirt-color").addEventListener("change",e=>{state.color=e.target.value;updateShirt();});
   $("fabric").addEventListener("change",e=>{state.fabric=e.target.value;invoice();});
-  $("print-place").addEventListener("change",e=>{state.place=e.target.value;invoice();});
   $("quantity").addEventListener("input",()=>{const v=Number($("quantity").value);if(v<1||v>100){$("quantity").setCustomValidity("تعداد باید بین ۱ تا ۱۰۰ باشد");}else $("quantity").setCustomValidity("");invoice();});
   $("view-front").onclick=()=>{state.view="front";updateShirt();};
   $("view-back").onclick=()=>{state.view="back";updateShirt();};
   $("view-side").onclick=()=>{state.view="side";updateShirt();};
+  $("view-left").onclick=()=>{state.view="left";updateShirt();};
   $("reset-design").onclick=resetDesign;
   $("file-input").addEventListener("change",e=>handleFiles(e.target.files));
   const zone=$("upload-zone");
@@ -1734,7 +1739,7 @@ function warmImage(url,priority){
 async function preloadStorefrontAssets(onProgress){
   const colorSets=Object.values(TSHIRT_IMAGES);
   const fronts=[...new Set(colorSets.map(v=>v&&v.front).filter(Boolean))];
-  const otherViews=[...new Set(colorSets.flatMap(v=>[v&&v.back,v&&v.side]).filter(Boolean))];
+  const otherViews=[...new Set(colorSets.flatMap(v=>[v&&v.back,v&&v.side,v&&v.left]).filter(Boolean))];
   const stickers=[...new Set(STICKER_GALLERY.map(v=>v&&v.url).filter(Boolean))];
   const groups=[fronts,otherViews,stickers];
   const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
