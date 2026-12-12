@@ -1262,7 +1262,9 @@ const state = {artworks:[], productId:"classic", size:"L", color:"white", fabric
 const fmt = n => Math.round(n).toLocaleString("fa-IR") + " تومان";
 function imageDeliveryUrl(url){
  const v=String(url||"").trim();
- return /^https:\/\/(?:s6\.uupload\.ir\/files\/|cdn\.imgurl\.ir\/uploads\/)/i.test(v)
+ // UUpload assets use the same-origin proxy. Imgurl shirt previews load directly in
+ // the browser; canvas export proxies them separately to avoid a tainted canvas.
+ return /^https:\/\/s6\.uupload\.ir\/files\//i.test(v)
    ? "/api/image-proxy?url="+encodeURIComponent(v) : v;
 }
 function setSplashProgress(value,message){const p=$("splash-progress"),t=$("splash-status"),n=Math.max(0,Math.min(100,Math.round(value)));if(p){p.style.width=n+"%";p.setAttribute("aria-valuenow",String(n));}if(t&&message)t.textContent=message;}
@@ -1527,7 +1529,9 @@ function resetDesign(){state.artworks=[];$("previews").innerHTML="";shirtLayer.i
 function loadImageForCanvas(url){
   return new Promise((resolve,reject)=>{
     const img=new Image();
-    const proxy=imageDeliveryUrl(url);
+    const proxy=/^https:\/\/cdn\.imgurl\.ir\/uploads\//i.test(url)
+      ? "/api/image-proxy?url="+encodeURIComponent(url)
+      : imageDeliveryUrl(url);
     if(/^https?:\/\//i.test(proxy))img.crossOrigin="anonymous";
     img.onload=()=>resolve(img);
     img.onerror=()=>reject(new Error("بارگذاری تصویر برای ساخت پیش‌نمایش سفارش ناموفق بود. لینک تصویر را بررسی کنید."));
