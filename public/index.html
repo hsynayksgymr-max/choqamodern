@@ -1189,7 +1189,6 @@ input:disabled, select:disabled, textarea:disabled {
  .video-frame{box-shadow:none}
  .gallery-design,.tool-chip,.size-btn,.submit-btn{transition:none!important}
  .intro-panel{box-shadow:none}
- .container{contain:layout style}
  .glass-card{box-shadow:none}
 }
 @media(prefers-reduced-motion:reduce){.tshirt-showcase,.ambient-bg,.particle,.intro-panel::after,.submit-btn{animation:none!important}}
@@ -1740,14 +1739,16 @@ async function preloadStorefrontAssets(onProgress){
   const groups=[fronts,otherViews,stickers];
   const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
   const slow=!!(connection&&(connection.saveData||/^(slow-)?2g$/.test(connection.effectiveType||"")));
-  const concurrency=slow?1:3;
+  const mobile=!!(window.matchMedia&&window.matchMedia("(max-width: 700px), (pointer: coarse)").matches);
+  const concurrency=slow?1:(mobile?2:4);
+  const selectedFront=(TSHIRT_IMAGES[state.color]||{}).front;
   const all=[...new Set(groups.flat())];
   let completed=0;
   if(onProgress)onProgress(completed,all.length);
   for(const group of groups){
     for(let i=0;i<group.length;i+=concurrency){
       const batch=group.slice(i,i+concurrency);
-      await Promise.all(batch.map(url=>warmImage(url,fronts.includes(url)?"high":"low")));
+      await Promise.all(batch.map(url=>warmImage(url,url===selectedFront?"high":"low")));
       completed+=batch.length;
       if(onProgress)onProgress(completed,all.length);
     }
@@ -1776,10 +1777,7 @@ async function safeSetup(){
       document.fonts&&document.fonts.load?document.fonts.load('400 16px Vazirmatn').then(()=>true):Promise.resolve(false),
       new Promise(resolve=>setTimeout(()=>resolve(false),3500))
     ]);
-    const configTask=loadStorefront().then(result=>{
-      setSplashProgress(58,"تنظیمات و تعرفه‌های فروشگاه آماده شد؛ تصاویر در حال بارگذاری‌اند...");
-      return result;
-    });
+    const configTask=loadStorefront();
     const assetTask=preloadStorefrontAssets((done,total)=>{
       const percent=total?Math.round(32+(done/total)*53):85;
       setSplashProgress(percent,done<total
