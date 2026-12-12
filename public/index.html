@@ -1194,7 +1194,7 @@ input:disabled, select:disabled, textarea:disabled {
    تعرفه‌ها و قیمت‌ها — فقط اعداد این بخش را تغییر بده.
    همه مبالغ به تومان هستند.
    base: قیمت پایه | discount: تخفیف | sizeExtra: اضافه‌قیمت سایز
-   fabricExtra: اضافه‌قیمت جنس | printExtra: هزینه محل چاپ
+   fabricExtra: اضافه‌قیمت جنس | printExtra: تعرفه موقعیت چاپ
    extraArtwork: هزینه هر طرح اضافه و مبنای تغییر اندازه طرح
    ========================================================= */
 const MIN_STICKER_PRICE = 100; // حداقل هزینه قطعی هر برچسب، مستقل از تعرفه و تخفیف
@@ -1226,7 +1226,7 @@ const CONFIG = {
     white:{name:"سفید",hex:"#f7f7f5"}
   },
   fabrics:{cotton:"نخی معمولی"},
-  printPlaces:{front:"جلو",back:"پشت",side:"کناره نزدیک آستین",both:"جلو و پشت"}
+  printPlaces:{front:"جلو",back:"پشت",side:"آستین چپ و راست",both:"جلو و پشت"}
 };
 
 /* =========================================================
