@@ -70,23 +70,30 @@ function isAllowedUuploadTarget(url){
  return url instanceof URL&&url.protocol==="https:"&&!url.username&&!url.password&&(!url.port||url.port==="443")&&(url.hostname==="uupload.ir"||/^[a-z0-9-]+\.uupload\.ir$/i.test(url.hostname));
 }
 function isAllowedImgurlTarget(url){
- return url instanceof URL&&url.protocol==="https:"&&url.hostname==="cdn.imgurl.ir"&&!url.username&&!url.password&&(!url.port||url.port==="443")&&/^\/uploads\/[A-Za-z0-9_.-]{1,200}$/.test(url.pathname);
+ const host=url instanceof URL?url.hostname.toLowerCase():"";
+ return url instanceof URL&&url.protocol==="https:"&&(host==="imgurl.ir"||host.endsWith(".imgurl.ir"))&&!url.username&&!url.password&&(!url.port||url.port==="443");
 }
 async function fetchImgurlImage(sourceUrl){
  let current;
  try{current=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
- if(!isAllowedImgurlTarget(current))throw new Error("آدرس تصویر خارج از میزبان مجاز است");
+ // Only the customer-supplied CDN upload path can be used as the initial source.
+ if(current.hostname!=="cdn.imgurl.ir"||!isAllowedImgurlTarget(current)||!/^\/uploads\/[A-Za-z0-9_.-]{1,200}$/.test(current.pathname))throw new Error("آدرس تصویر خارج از میزبان مجاز است");
  const visited=new Set();
  for(let hop=0;hop<=5;hop++){
   const key=current.toString();
   if(visited.has(key))throw new Error("حلقه تغییرمسیر تصویر شناسایی شد");
   visited.add(key);
-  const response=await fetch(key,{redirect:"manual",headers:{accept:"image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5"}});
+  const response=await fetch(key,{redirect:"manual",headers:{
+   accept:"image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5",
+   referer:"https://imgurl.ir/",
+   "user-agent":"Mozilla/5.0 (compatible; ChoqaModernImageProxy/1.0)"
+  }});
   if(![301,302,303,307,308].includes(response.status))return {response,url:current.toString()};
   const location=response.headers.get("location");
   try{await response.body?.cancel()}catch{}
   if(!location||hop===5)throw new Error("تعداد تغییرمسیرهای تصویر معتبر نیست");
   let next;try{next=new URL(location,current)}catch{throw new Error("مقصد تغییرمسیر تصویر معتبر نیست")}
+  // Imgurl may move files between its own CDN and root/subdomains.
   if(!isAllowedImgurlTarget(next))throw new Error("مقصد تغییرمسیر تصویر خارج از دامنه مجاز است");
   current=next;
  }
@@ -189,7 +196,7 @@ async function publicApi(path,req,env){
   let response;try{
    const target=new URL(source);
    if(target.hostname==="s6.uupload.ir")({response}=await fetchUuploadImage(source));
-   else if(isAllowedImgurlTarget(target))({response}=await fetchImgurlImage(source));
+   else if(target.hostname==="cdn.imgurl.ir"&&isAllowedImgurlTarget(target))({response}=await fetchImgurlImage(source));
    else throw new Error("مقصد تصویر خارج از میزبان مجاز است");
   }catch(error){
    return fail(error.message.includes("مجاز")?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
