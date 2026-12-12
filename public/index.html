@@ -1859,8 +1859,8 @@ async function preloadStorefrontAssets(onProgress){
   // then preload all other left sleeves before less-used angles and sticker art.
   const groups=[
     selectedPair,
-    fronts.filter(url=>!selectedSet.has(url)),
     leftViews.filter(url=>!selectedSet.has(url)),
+    fronts.filter(url=>!selectedSet.has(url)),
     otherViews,
     stickers
   ];
@@ -1904,11 +1904,14 @@ async function safeSetup(){
       new Promise(resolve=>setTimeout(()=>resolve(false),3500))
     ]);
     const configTask=loadStorefront();
-    const assetTask=preloadStorefrontAssets((done,total)=>{
+    const assetTask=preloadStorefrontAssets((done,total,failed)=>{
       const percent=total?Math.round(32+(done/total)*53):85;
-      setSplashProgress(percent,done<total
-        ? `در حال آماده‌سازی تصاویر تی‌شرت‌ها و طرح‌های آماده... (${done} از ${total})`
-        : "تصاویر تی‌شرت‌ها و طرح‌های آماده بارگذاری شدند.");
+      const message=done<total
+        ? `در حال دریافت تصاویر تی‌شرت‌ها، آستین چپ و طرح‌های آماده... (${done} از ${total})`
+        : (failed
+          ? `بارگذاری تصاویر تمام شد؛ ${failed} تصویر نیاز به تلاش دوباره دارد.`
+          : "تصاویر تی‌شرت‌ها، آستین چپ و طرح‌های آماده بارگذاری شدند.");
+      setSplashProgress(percent,message);
     });
     const imageTask=Promise.allSettled([initialShirtLoad,assetTask]).then(result=>{
       setSplashProgress(88,"تصاویر اصلی و گالری طرح‌ها در حال تکمیل‌اند...");
