@@ -35,7 +35,7 @@
             padding: 0;
             box-sizing: border-box;
             -webkit-tap-highlight-color: transparent;
-            font-family: 'Vazirmatn', sans-serif;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Tahoma, Arial, sans-serif;
         }
 
         body {
@@ -777,7 +777,7 @@
                 <div class="video-frame">
                     
                     <video id="intro-video-player" title="ویدیوی معرفی فروشگاه چوقامدرن"
-                           autoplay muted loop playsinline controls preload="metadata">
+                           muted loop playsinline controls preload="none">
                         <source src="https://yourimageshare.com/ib/PZVkAeyO7I.mp4" type="video/mp4">
                         مرورگر شما از پخش ویدیو پشتیبانی نمی‌کند.
                     </video>
@@ -957,7 +957,7 @@
 
 
 
-    <div id="splash-screen" style="
+    <div id="splash-screen" role="status" aria-live="polite" aria-label="در حال بارگذاری فروشگاه" style="
         position: fixed;
         inset: 0;
         z-index: 99999;
@@ -1002,28 +1002,20 @@
                 margin-bottom: 15px;
                 min-height: 2.5em;
                 text-shadow: 0 0 20px rgba(212, 175, 55, 0.5);
-            "></div>
-            
-            
-            <div style="
-                font-size: 0.9rem;
-                color: rgba(255, 255, 255, 0.5);
-                opacity: 0;
-                animation: fadeIn 1s 2s forwards;
-            ">لطفاً صبر کنید...</div>
+            ">چوقامدرن؛ استودیوی چاپ اختصاصی</div><div id="splash-status" style="font-size:.9rem;color:rgba(255,255,255,.62);margin-top:8px">در حال آماده‌سازی فروشگاه...</div>
         </div>
 
         
         <div style="
             position: relative;
-            width: 200px;
-            height: 3px;
+            width: min(72vw, 260px);
+            height: 5px;
             background: rgba(255, 255, 255, 0.1);
             border-radius: 10px;
             margin-top: 30px;
             overflow: hidden;
         ">
-            <div style="
+            <div id="splash-progress" role="progressbar" aria-label="پیشرفت بارگذاری" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="
                 position: absolute;
                 top: 0;
                 left: 0;
@@ -1031,7 +1023,7 @@
                 width: 0%;
                 background: linear-gradient(90deg, #d4af37, #f4d77a, #d4af37);
                 border-radius: 10px;
-                animation: progressFill 3.5s ease-out forwards;
+                transition: width .35s ease;
                 box-shadow: 0 0 10px rgba(212, 175, 55, 0.8);
             "></div>
         </div>
@@ -1181,6 +1173,19 @@ input:disabled, select:disabled, textarea:disabled {
 .sticker-resize-handle:hover {box-shadow:0 5px 18px rgba(0,0,0,.55),0 0 22px rgba(244,215,122,.48)}
 .sticker-resize-handle:active {transform:scale(.92)}
 
+
+/* Mobile performance: preserve the black/gold look with lighter GPU effects. */
+@media (max-width: 700px), (pointer: coarse) {
+ .glass-card{-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+ .glass-card:hover{transform:none;box-shadow:0 8px 32px rgba(0,0,0,.2)}
+ .tshirt-showcase{animation:none;box-shadow:0 12px 28px rgba(0,0,0,.38),inset 0 0 0 1px rgba(255,255,255,.16)}
+ .ambient-bg,.particle,.intro-panel::after,.submit-btn{animation:none}
+ .particle{display:none}
+ .sticker-item{filter:none}
+ .sticker-controls,.toast{-webkit-backdrop-filter:none;backdrop-filter:none}
+ .video-frame{box-shadow:0 8px 22px rgba(0,0,0,.3)}
+}
+@media(prefers-reduced-motion:reduce){.tshirt-showcase,.ambient-bg,.particle,.intro-panel::after,.submit-btn{animation:none!important}}
 </style>
 
     \n
@@ -1257,6 +1262,10 @@ const STICKER_GALLERY = [
 const $ = id => document.getElementById(id);
 const state = {artworks:[], productId:"classic", size:"L", color:"white", fabric:"cotton", place:"front", view:"front", selected:null, quantity:1, couponCode:"", couponDiscount:0, couponSubtotal:null};
 const fmt = n => Math.round(n).toLocaleString("fa-IR") + " تومان";
+function imageDeliveryUrl(url){const v=String(url||"").trim();return v.startsWith("https://s6.uupload.ir/")?"/api/image-proxy?url="+encodeURIComponent(v):v;}
+function setSplashProgress(value,message){const p=$("splash-progress"),t=$("splash-status"),n=Math.max(0,Math.min(100,Math.round(value)));if(p){p.style.width=n+"%";p.setAttribute("aria-valuenow",String(n));}if(t&&message)t.textContent=message;}
+function hideSplash(){const el=$("splash-screen");if(!el)return;el.style.opacity="0";el.style.visibility="hidden";setTimeout(()=>el.remove(),500);}
+let initialShirtLoad=Promise.resolve(true);
 const safeText = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const shirtLayer = $("sticker-layer"), baseImg = $("tshirt-base"), showcase = $("tshirt-showcase");
 function toast(msg,type=""){const t=$("toast");t.textContent=msg;t.className="toast "+type+" show";clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove("show"),3500);}
@@ -1264,13 +1273,19 @@ function updateShirt(){
   const variant=TSHIRT_IMAGES[state.color]||{};
   // اگر نمای پشت/بغل هنوز لینک ندارد، عکس نمای جلو همان رنگ نمایش داده می‌شود.
   const imageUrl=String(variant[state.view]||variant.front||"").trim();
-  baseImg.onload=()=>{if(baseImg.getAttribute("src")===imageUrl)showcase.classList.add("has-shirt-image");};
-  baseImg.onerror=()=>{showcase.classList.remove("has-shirt-image");if(imageUrl)toast("بارگذاری عکس تی‌شرت ناموفق بود؛ لینک مستقیم را بررسی کن","error");};
   if(imageUrl){
-    baseImg.src=imageUrl;
+    const deliveryUrl=imageDeliveryUrl(imageUrl);
+    baseImg.decoding="async";baseImg.loading="eager";
+    try{baseImg.fetchPriority="high";}catch(_){}
+    initialShirtLoad=new Promise(resolve=>{
+      baseImg.onload=()=>{if(baseImg.getAttribute("src")===deliveryUrl)showcase.classList.add("has-shirt-image");resolve(true);};
+      baseImg.onerror=()=>{showcase.classList.remove("has-shirt-image");if(imageUrl)toast("بارگذاری عکس تی‌شرت ناموفق بود؛ لینک مستقیم را بررسی کن","error");resolve(false);};
+      baseImg.src=deliveryUrl;
+    });
   }else{
     baseImg.removeAttribute("src");
     showcase.classList.remove("has-shirt-image");
+    initialShirtLoad=Promise.resolve(false);
   }
   $("view-front").classList.toggle("active",state.view==="front");
   $("view-back").classList.toggle("active",state.view==="back");
@@ -1586,7 +1601,7 @@ function renderStickerGallery(){
     const button=document.createElement("button");
     button.type="button";button.className="gallery-design";
     button.dataset.stickerUrl=item.url;button.dataset.stickerName=item.name;
-    const img=document.createElement("img");img.src=item.url;img.alt=item.name;img.loading="lazy";
+    const img=document.createElement("img");img.src=imageDeliveryUrl(item.url);img.alt=item.name;img.loading="lazy";img.decoding="async";
     img.onerror=()=>{button.remove();};
     const label=document.createElement("span");label.textContent=item.name;
     button.append(img,label);box.appendChild(button);
@@ -1595,7 +1610,7 @@ function renderStickerGallery(){
 function createAmbientParticles(){
   const host=$("particles");
   if(!host||host.childElementCount)return;
-  if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 700px), (pointer: coarse)").matches)return;
   for(let i=0;i<24;i++){
     const dot=document.createElement("i");dot.className="particle";
     const size=2+Math.random()*3;
@@ -1617,12 +1632,7 @@ function startPresence(){
 function setup(){
   // Hide the intro independently of the rest of initialization, so a JS error cannot trap the visitor on it.
   const splash=$("splash-screen");
-  if(splash){
-    const dismissSplash=()=>{if(!splash.isConnected)return;splash.style.opacity="0";splash.style.visibility="hidden";setTimeout(()=>splash.remove(),850);};
-    // نمایش کامل‌تر انیمیشن ورود، همراه با مسیر اضطراری برای جلوگیری از گیرکردن.
-    setTimeout(dismissSplash,3900);
-    setTimeout(dismissSplash,6500);
-  }
+  if(splash)setSplashProgress(6,"در حال راه‌اندازی استودیوی طراحی...");
   // Default preview and legacy controls.
   $("brand-typing").textContent="چوقامدرن";
   const splashText=$("splash-text");
@@ -1667,19 +1677,16 @@ function setup(){
   window.addEventListener("scroll",updateFloatingVisibility,{passive:true});
   window.addEventListener("resize",updateFloatingVisibility);
   updateFloatingVisibility();
-  // منبع ویدیو از تنظیمات ابتدای اسکریپت خوانده می‌شود.
+  // ویدیوی معرفی فقط با درخواست کاربر بارگذاری می‌شود تا ورود موبایل سبک بماند.
   const introVideo=$("intro-video-player");
   if(introVideo){
     const source=introVideo.querySelector("source");
-    if(source && source.getAttribute("src")!==CONFIG.videoUrl){
-      source.src=CONFIG.videoUrl; introVideo.load();
-    }
-    introVideo.play().catch(()=>{/* برخی مرورگرها autoplay را مسدود می‌کنند؛ کنترل پخش در دسترس است. */});
+    if(source && source.getAttribute("src")!==CONFIG.videoUrl)source.src=CONFIG.videoUrl;
+    introVideo.preload="none";
   }
   $("apply-coupon").onclick=applyCoupon;
   $("clear-coupon").onclick=clearCoupon;
   $("submit-wrapper").querySelector("button").onclick=submitOrder;
-  loadStorefront();
   startPresence();
   document.addEventListener("keydown",e=>{
     const tag=(e.target&&e.target.tagName||"").toLowerCase();
@@ -1702,17 +1709,58 @@ function setup(){
   // Keep upload zone usable when clicked anywhere inside it, while avoiding double activation.
   updateUploadUI();setSize("L");invoice();
 }
-// Emergency splash failsafe: even if a setup step throws, the page becomes accessible.
-const emergencySplash=document.getElementById("splash-screen");
-if(emergencySplash)setTimeout(()=>{if(emergencySplash.isConnected){emergencySplash.style.opacity="0";emergencySplash.style.visibility="hidden";setTimeout(()=>emergencySplash.remove(),850);}},7000);
-function safeSetup(){
-  try { setup(); }
-  catch(error){
+function warmImage(url,priority){
+  return new Promise(resolve=>{
+    const img=new Image();img.decoding="async";
+    try{img.fetchPriority=priority||"low";}catch(_){}
+    img.onload=()=>resolve(true);img.onerror=()=>resolve(false);
+    img.src=imageDeliveryUrl(url);
+  });
+}
+async function preloadCurrentColorViews(){
+  const v=TSHIRT_IMAGES[state.color]||{};
+  const urls=[...new Set([v.back,v.side].filter(Boolean))];
+  await Promise.all(urls.map(url=>warmImage(url,"high")));
+}
+function warmRemainingShirtImages(){
+  const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+  if(connection&&(connection.saveData||/^(slow-)?2g$/.test(connection.effectiveType||"")))return;
+  const urls=[...new Set(Object.values(TSHIRT_IMAGES).flatMap(v=>Object.values(v||{})).filter(Boolean))];
+  const current=new Set(Object.values(TSHIRT_IMAGES[state.color]||{}));
+  const rest=urls.filter(url=>!current.has(url));
+  const run=async()=>{
+    for(let i=0;i<rest.length;i+=2)await Promise.all(rest.slice(i,i+2).map(url=>warmImage(url,"low")));
+  };
+  if("requestIdleCallback" in window)window.requestIdleCallback(()=>run().catch(()=>{}),{timeout:1500});
+  else setTimeout(()=>run().catch(()=>{}),700);
+}
+async function safeSetup(){
+  try{
+    setSplashProgress(10,"در حال آماده‌سازی استودیوی طراحی...");
+    setup();
+    setSplashProgress(25,"در حال دریافت تعرفه‌ها و تنظیمات فروشگاه...");
+    const configTask=loadStorefront().then(result=>{
+      setSplashProgress(58,"تنظیمات و تعرفه‌های فروشگاه آماده شد؛ تصاویر در حال بارگذاری‌اند...");
+      return result;
+    });
+    const imageTask=Promise.allSettled([initialShirtLoad,preloadCurrentColorViews()]).then(result=>{
+      setSplashProgress(86,"تصاویر اولیهٔ تی‌شرت آماده شدند؛ صفحه در حال تکمیل است...");
+      return result;
+    });
+    const completed=await Promise.race([
+      Promise.allSettled([configTask,imageTask]).then(()=>true),
+      new Promise(resolve=>setTimeout(()=>resolve(false),12000))
+    ]);
+    setSplashProgress(100,completed?"فروشگاه آماده است؛ خوش آمدید!":"اتصال کمی کند است؛ فروشگاه نمایش داده می‌شود و باقی تصاویر در پس‌زمینه آماده می‌شوند.");
+    await new Promise(resolve=>setTimeout(resolve,220));
+    hideSplash();
+    warmRemainingShirtImages();
+  }catch(error){
     console.error("ChoqaModern initialization error:",error);
-    const splash=document.getElementById("splash-screen");
-    if(splash){splash.style.opacity="0";splash.style.visibility="hidden";setTimeout(()=>splash.remove(),850);}
+    setSplashProgress(100,"صفحه آماده شد؛ ممکن است بخشی از محتوا بعداً بارگذاری شود.");
+    await new Promise(resolve=>setTimeout(resolve,250));hideSplash();
     const notice=document.getElementById("toast");
-    if(notice){notice.textContent="بخشی از صفحه درست بارگذاری نشد. فایل را با مرورگر به‌روز باز کنید.";notice.className="toast error show";}
+    if(notice){notice.textContent="بخشی از صفحه درست بارگذاری نشد. اتصال اینترنت را بررسی کنید.";notice.className="toast error show";}
   }
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",safeSetup,{once:true});else safeSetup();
