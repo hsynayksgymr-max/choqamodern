@@ -193,6 +193,16 @@
             -webkit-user-drag: none;
             user-select: none;
         }
+        /* The left-sleeve source photos are not all square. Crop their long edges
+           to the same 1:1 rounded preview used by every other studio view. */
+        .tshirt-showcase.left-sleeve-view .tshirt-base {
+            width: 100%;
+            height: 100%;
+            aspect-ratio: 1 / 1;
+            object-fit: cover;
+            object-position: center center;
+            border-radius: inherit;
+        }
         .tshirt-showcase:not(.has-shirt-image)::after {
             content: "تصویر تی‌شرت در دسترس نیست";
             position:absolute;inset:0;display:grid;place-items:center;padding:28px;
@@ -1275,6 +1285,7 @@ const shirtLayer = $("sticker-layer"), baseImg = $("tshirt-base"), showcase = $(
 function toast(msg,type=""){const t=$("toast");t.textContent=msg;t.className="toast "+type+" show";clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove("show"),3500);}
 function updateShirt(){
   const variant=TSHIRT_IMAGES[state.color]||{};
+  showcase.classList.toggle("left-sleeve-view",state.view==="left");
   // اگر نمای پشت/بغل هنوز لینک ندارد، عکس نمای جلو همان رنگ نمایش داده می‌شود.
   const imageUrl=String(variant[state.view]||variant.front||"").trim();
   if(imageUrl){
@@ -1558,11 +1569,20 @@ async function makeComposite(view=state.view){
   if(!shirtUrl)throw new Error("برای این رنگ هنوز تصویر نمای جلو ثبت نشده است.");
   const shirt=await loadImageForCanvas(shirtUrl);
   const canvas=document.createElement("canvas");
-  canvas.width=shirt.naturalWidth||shirt.width;
-  canvas.height=shirt.naturalHeight||shirt.height;
+  const sourceWidth=shirt.naturalWidth||shirt.width;
+  const sourceHeight=shirt.naturalHeight||shirt.height;
+  const squareLeftView=view==="left";
+  canvas.width=squareLeftView?Math.max(sourceWidth,sourceHeight):sourceWidth;
+  canvas.height=squareLeftView?canvas.width:sourceHeight;
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas در دسترس نیست");
   ctx.fillStyle="#f7f7f5";ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(shirt,0,0,canvas.width,canvas.height);
+  if(squareLeftView){
+    const scale=Math.max(canvas.width/sourceWidth,canvas.height/sourceHeight);
+    const drawWidth=sourceWidth*scale,drawHeight=sourceHeight*scale;
+    ctx.drawImage(shirt,(canvas.width-drawWidth)/2,(canvas.height-drawHeight)/2,drawWidth,drawHeight);
+  }else{
+    ctx.drawImage(shirt,0,0,canvas.width,canvas.height);
+  }
   const rect=shirtLayer.getBoundingClientRect(),sx=canvas.width/rect.width,sy=canvas.height/rect.height;
   const list=state.artworks.filter(a=>a.side===view);
   for(const a of list){
@@ -1757,9 +1777,12 @@ function warmImage(url,priority){
 async function preloadStorefrontAssets(onProgress){
   const colorSets=Object.values(TSHIRT_IMAGES);
   const fronts=[...new Set(colorSets.map(v=>v&&v.front).filter(Boolean))];
-  const otherViews=[...new Set(colorSets.flatMap(v=>[v&&v.back,v&&v.side,v&&v.left]).filter(Boolean))];
+  const leftViews=[...new Set(colorSets.map(v=>v&&v.left).filter(Boolean))];
+  const leftSet=new Set(leftViews);
+  const otherViews=[...new Set(colorSets.flatMap(v=>[v&&v.back,v&&v.side]).filter(Boolean))].filter(url=>!leftSet.has(url));
   const stickers=[...new Set(STICKER_GALLERY.map(v=>v&&v.url).filter(Boolean))];
-  const groups=[fronts,otherViews,stickers];
+  // Startup order: front views, then every left sleeve, remaining views, and ready-made stickers.
+  const groups=[fronts,leftViews,otherViews,stickers];
   const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
   const slow=!!(connection&&(connection.saveData||/^(slow-)?2g$/.test(connection.effectiveType||"")));
   const mobile=!!(window.matchMedia&&window.matchMedia("(max-width: 700px), (pointer: coarse)").matches);
@@ -1771,7 +1794,8 @@ async function preloadStorefrontAssets(onProgress){
   for(const group of groups){
     for(let i=0;i<group.length;i+=concurrency){
       const batch=group.slice(i,i+concurrency);
-      await Promise.all(batch.map(url=>warmImage(url,url===selectedFront?"high":"low")));
+      const priority=batch.map(url=>warmImage(url,(url===selectedFront||leftSet.has(url))?"high":"low"));
+      await Promise.all(priority);
       completed+=batch.length;
       if(onProgress)onProgress(completed,all.length);
     }
