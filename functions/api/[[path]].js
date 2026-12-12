@@ -2,13 +2,15 @@ import {json,fail,rid,setting,saveSetting,hash,b64,createAdminAuth,checkAdminPas
 const statusSet=new Set(["awaiting_payment_info","awaiting_payment","printing","shipped","delivered","cancelled"]);
 const imageTypes=new Set(["image/png","image/jpeg","image/webp"]);
 const CHUNK_BYTES=900000, MAX_IMAGE_BYTES=12*1024*1024, MAX_ORDER_ASSET_BYTES=30*1024*1024, MIN_STICKER_PRICE=100;
-const DEFAULT_STICKER_PRICE=100000, DEFAULT_PRINT_EXTRA={front:0,back:0,side:150000,both:250000};
+const DEFAULT_STICKER_PRICE=100000, DEFAULT_MIN_STICKER_PRICE=100, DEFAULT_MAX_STICKER_PRICE=1000000000, DEFAULT_PRINT_EXTRA={front:0,back:0,side:150000,both:250000};
 const digitsOnly=value=>String(value??"").replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/\D/g,"");
 
 function validatePricingSettings(p){
  if(!p||typeof p!=="object"||Array.isArray(p))return "ساختار تعرفه‌ها معتبر نیست";
- const moneyFields=["base","discount","shipping","extraArtwork"];
+ const moneyFields=["base","discount","shipping","extraArtwork","stickerMinPrice","stickerMaxPrice"];
  for(const key of moneyFields){if(key in p&&(!Number.isSafeInteger(p[key])||p[key]<0||p[key]>1000000000000))return "مقدار «"+key+"» باید عدد صحیح و غیرمنفی باشد";}
+ if(p.stickerMinPrice!==undefined&&p.stickerMinPrice<MIN_STICKER_PRICE)return "کمترین قیمت هر برچسب نباید کمتر از ۱۰۰ تومان باشد";
+ if(p.stickerMaxPrice!==undefined&&p.stickerMaxPrice<(p.stickerMinPrice??DEFAULT_MIN_STICKER_PRICE))return "بیشترین قیمت هر برچسب نباید از کمترین قیمت کمتر باشد";
  const maps=["sizeExtra","colorExtra","fabricExtra","printExtra"];
  for(const key of maps){
   if(p[key]!==undefined){
@@ -85,31 +87,59 @@ function isAllowedImgurlTarget(url){
  const host=url instanceof URL?url.hostname.toLowerCase():"";
  return url instanceof URL&&url.protocol==="https:"&&(host==="imgurl.ir"||host.endsWith(".imgurl.ir"))&&!url.username&&!url.password&&(!url.port||url.port==="443");
 }
-async function fetchImgurlImage(sourceUrl){
- let current;
- try{current=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
- // Only the customer-supplied CDN upload path can be used as the initial source.
- if(current.hostname!=="cdn.imgurl.ir"||!isAllowedImgurlTarget(current)||!/^\/uploads\/[A-Za-z0-9_.-]{1,200}$/.test(current.pathname))throw new Error("آدرس تصویر خارج از میزبان مجاز است");
+async function fetchImgurlCandidate(startUrl,referer){
+ let current=new URL(startUrl);
  const visited=new Set();
  for(let hop=0;hop<=5;hop++){
   const key=current.toString();
   if(visited.has(key))throw new Error("حلقه تغییرمسیر تصویر شناسایی شد");
   visited.add(key);
-  const response=await fetch(key,{redirect:"manual",headers:{
+  const headers={
    accept:"image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5",
-   referer:"https://imgurl.ir/",
-   "user-agent":"Mozilla/5.0 (compatible; ChoqaModernImageProxy/1.0)"
-  }});
+   "user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122 Safari/537.36",
+   "accept-language":"fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7"
+  };
+  if(referer)headers.referer=referer;
+  const response=await fetch(key,{redirect:"manual",headers});
   if(![301,302,303,307,308].includes(response.status))return {response,url:current.toString()};
   const location=response.headers.get("location");
   try{await response.body?.cancel()}catch{}
   if(!location||hop===5)throw new Error("تعداد تغییرمسیرهای تصویر معتبر نیست");
   let next;try{next=new URL(location,current)}catch{throw new Error("مقصد تغییرمسیر تصویر معتبر نیست")}
-  // Imgurl may move files between its own CDN and root/subdomains.
   if(!isAllowedImgurlTarget(next))throw new Error("مقصد تغییرمسیر تصویر خارج از دامنه مجاز است");
   current=next;
  }
  throw new Error("دریافت تصویر پس از تغییرمسیرهای مجاز ناموفق بود");
+}
+async function fetchImgurlImage(sourceUrl){
+ let source;
+ try{source=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
+ // Only the user's exact public CDN upload path is accepted as the initial source.
+ if(source.hostname!=="cdn.imgurl.ir"||!isAllowedImgurlTarget(source)||!/^\/uploads\/[A-Za-z0-9_.-]{1,200}$/.test(source.pathname))throw new Error("آدرس تصویر خارج از میزبان مجاز است");
+ // Some Imgurl edges reject a Worker request unless the Referer matches their own CDN.
+ // Retry with alternate Imgurl referers and its root host before reporting an upstream error.
+ const candidates=[source.toString(),new URL(source.pathname,"https://imgurl.ir").toString()];
+ const referers=["https://imgurl.ir/","https://cdn.imgurl.ir/",""];
+ let last=null,lastError=null;
+ for(const candidate of candidates){
+  for(const referer of referers){
+   try{
+    const result=await fetchImgurlCandidate(candidate,referer);
+    if(result.response.ok)return result;
+    last=result;
+    const status=result.response.status;
+    try{await result.response.body?.cancel()}catch{}
+    // Retry 401/403/429/5xx with another permitted request profile; don't repeat permanent 404s.
+    if(status===404||status===410)break;
+   }catch(error){
+    lastError=error;
+    if(String(error.message||"").includes("خارج از دامنه مجاز"))throw error;
+   }
+  }
+  if(last?.response?.ok)return last;
+ }
+ if(last)return last;
+ throw lastError||new Error("هاست Imgurl پاسخ قابل‌استفاده‌ای نداد");
 }
 async function fetchUuploadImage(sourceUrl){
  let current;
@@ -213,7 +243,7 @@ async function publicApi(path,req,env){
   }catch(error){
    return fail(error.message.includes("مجاز")?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
   }
-  if(!response.ok){try{await response.body?.cancel()}catch{}return fail("هاست تصویر فایل را در دسترس قرار نداد",502)}
+  if(!response.ok){const upstreamStatus=response.status;try{await response.body?.cancel()}catch{}return fail("هاست تصویر فایل را در دسترس قرار نداد (پاسخ میزبان: HTTP "+upstreamStatus+")",502)}
   const length=Number(response.headers.get("content-length")||0);
   if(length>MAX_IMAGE_BYTES){try{await response.body?.cancel()}catch{}return fail("حجم تصویر بیش از ۱۲ مگابایت است",413)}
   let blob;try{blob=await readLimitedBlob(response,MAX_IMAGE_BYTES)}catch{return fail("حجم تصویر بیش از ۱۲ مگابایت است",413)}
@@ -248,7 +278,7 @@ async function publicApi(path,req,env){
   }
   const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Math.max(0,Number(chosen?.price??t.base)||0),requestedBaseDiscount=Math.max(0,Number(t.discount)||0),size=Math.max(0,Number(t.sizeExtra?.[p.size])||0),color=Math.max(0,Number(t.colorExtra?.[p.color])||0),fabric=Math.max(0,Number(t.fabricExtra?.[p.fabric])||0),place=Math.max(0,Number(t.printExtra?.[p.place]??DEFAULT_PRINT_EXTRA[p.place]??0)),rate=Math.max(0,Number(t.extraArtwork??DEFAULT_STICKER_PRICE)),placeRateRaw=Number(t.printRates?.[p.place]??1),placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
   if(products.length&&(!chosen||!chosen.active))return fail("مدل تی‌شرت انتخاب‌شده دیگر فعال نیست");
-  const standardPrintCost=Math.max(MIN_STICKER_PRICE,Math.ceil(rate*placeRate)),rawPrintCost=meta.reduce((sum,a)=>{const area=Math.max(0,Number(a.w)*Number(a.h)),baseArea=Math.max(.000001,Number(a.baseArea)),scaled=Math.ceil(standardPrintCost*(area/baseArea));return sum+Math.max(MIN_STICKER_PRICE,Number.isFinite(scaled)?scaled:MIN_STICKER_PRICE)},0),printCost=Math.max(count*MIN_STICKER_PRICE,rawPrintCost),includedPrint=0,extra=printCost,shipping=Math.max(0,Number(t.shipping)||0),discountableBeforeDiscount=Math.max(0,base+size+color+fabric+place+shipping),baseDiscount=Math.min(requestedBaseDiscount,discountableBeforeDiscount),discountableUnit=Math.max(0,discountableBeforeDiscount-baseDiscount),discountableSubtotal=discountableUnit*qty,subtotal=(discountableSubtotal+printCost*qty);
+  const stickerBasePrice=Math.max(0,Math.round(Number(t.extraArtwork??DEFAULT_STICKER_PRICE)||0)),stickerMinPrice=Math.max(DEFAULT_MIN_STICKER_PRICE,Math.round(Number(t.stickerMinPrice??DEFAULT_MIN_STICKER_PRICE)||DEFAULT_MIN_STICKER_PRICE)),stickerMaxRaw=Number(t.stickerMaxPrice??DEFAULT_MAX_STICKER_PRICE),stickerMaxPrice=Math.max(stickerMinPrice,Number.isFinite(stickerMaxRaw)?Math.round(stickerMaxRaw):DEFAULT_MAX_STICKER_PRICE),rawPrintCost=meta.reduce((sum,a)=>{const area=Math.max(0,Number(a.w)*Number(a.h)),baseArea=Math.max(.000001,Number(a.baseArea)),scaled=Math.ceil(stickerBasePrice*(area/baseArea)),oneSticker=Math.min(stickerMaxPrice,Math.max(stickerMinPrice,Number.isFinite(scaled)?scaled:stickerMinPrice));return sum+oneSticker},0),printCost=Math.min(count*stickerMaxPrice,Math.max(count*stickerMinPrice,rawPrintCost)),includedPrint=0,extra=printCost,shipping=Math.max(0,Number(t.shipping)||0),discountableBeforeDiscount=Math.max(0,base+size+color+fabric+place+shipping),baseDiscount=Math.min(requestedBaseDiscount,discountableBeforeDiscount),discountableUnit=Math.max(0,discountableBeforeDiscount-baseDiscount),discountableSubtotal=discountableUnit*qty,subtotal=(discountableSubtotal+printCost*qty);
   let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(digitsOnly(c.phone)),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(discountableSubtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(discount,discountableSubtotal);coupon=code}
   const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES||!await validImageFile(val))return fail("هر فایل باید تصویر واقعی PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
   if(!["front","back","side","left"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی چهار نمای تی‌شرت کامل نیستند");
