@@ -1173,6 +1173,19 @@ input:disabled, select:disabled, textarea:disabled {
 .sticker-resize-handle:hover {box-shadow:0 5px 18px rgba(0,0,0,.55),0 0 22px rgba(244,215,122,.48)}
 .sticker-resize-handle:active {transform:scale(.92)}
 
+
+/* Mobile performance: preserve the black/gold look with lighter GPU effects. */
+@media (max-width: 700px), (pointer: coarse) {
+ .glass-card{-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+ .glass-card:hover{transform:none;box-shadow:0 8px 32px rgba(0,0,0,.2)}
+ .tshirt-showcase{animation:none;box-shadow:0 12px 28px rgba(0,0,0,.38),inset 0 0 0 1px rgba(255,255,255,.16)}
+ .ambient-bg,.particle,.intro-panel::after,.submit-btn{animation:none}
+ .particle{display:none}
+ .sticker-item{filter:none}
+ .sticker-controls,.toast{-webkit-backdrop-filter:none;backdrop-filter:none}
+ .video-frame{box-shadow:0 8px 22px rgba(0,0,0,.3)}
+}
+@media(prefers-reduced-motion:reduce){.tshirt-showcase,.ambient-bg,.particle,.intro-panel::after,.submit-btn{animation:none!important}}
 </style>
 
     \n
@@ -1621,12 +1634,7 @@ function startPresence(){
 function setup(){
   // Hide the intro independently of the rest of initialization, so a JS error cannot trap the visitor on it.
   const splash=$("splash-screen");
-  if(splash){
-    const dismissSplash=()=>{if(!splash.isConnected)return;splash.style.opacity="0";splash.style.visibility="hidden";setTimeout(()=>splash.remove(),850);};
-    // نمایش کامل‌تر انیمیشن ورود، همراه با مسیر اضطراری برای جلوگیری از گیرکردن.
-    setTimeout(dismissSplash,3900);
-    setTimeout(dismissSplash,6500);
-  }
+  if(splash)setSplashProgress(6,"در حال راه‌اندازی استودیوی طراحی...");
   // Default preview and legacy controls.
   $("brand-typing").textContent="چوقامدرن";
   const splashText=$("splash-text");
