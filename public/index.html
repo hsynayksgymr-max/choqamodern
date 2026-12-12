@@ -1739,7 +1739,7 @@ function warmImage(url,priority){
 async function preloadStorefrontAssets(onProgress){
   const colorSets=Object.values(TSHIRT_IMAGES);
   const fronts=[...new Set(colorSets.map(v=>v&&v.front).filter(Boolean))];
-  const otherViews=[...new Set(colorSets.flatMap(v=>[v&&v.back,v&&v.side]).filter(Boolean))];
+  const otherViews=[...new Set(colorSets.flatMap(v=>[v&&v.back,v&&v.side,v&&v.left]).filter(Boolean))];
   const stickers=[...new Set(STICKER_GALLERY.map(v=>v&&v.url).filter(Boolean))];
   const groups=[fronts,otherViews,stickers];
   const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
