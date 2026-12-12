@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#050508">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <title>چوقامدرن | طراحی تی‌شرت سفارشی</title>
     
     
@@ -35,7 +38,7 @@
             padding: 0;
             box-sizing: border-box;
             -webkit-tap-highlight-color: transparent;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Tahoma, Arial, sans-serif;
+            font-family: 'Vazirmatn', Tahoma, Arial, sans-serif;
         }
 
         body {
@@ -1717,6 +1720,13 @@ function warmImage(url,priority){
     img.src=imageDeliveryUrl(url);
   });
 }
+async function preloadAllColorFronts(){
+  // تمام رنگ‌ها از همان ابتدای ورود، مستقل از انتخاب کاربر، شروع به بارگذاری می‌کنند.
+  const urls=[...new Set(Object.values(TSHIRT_IMAGES).map(v=>v&&v.front).filter(Boolean))];
+  for(let i=0;i<urls.length;i+=3){
+    await Promise.all(urls.slice(i,i+3).map(url=>warmImage(url,"high")));
+  }
+}
 async function preloadCurrentColorViews(){
   const v=TSHIRT_IMAGES[state.color]||{};
   const urls=[...new Set([v.back,v.side].filter(Boolean))];
@@ -1725,30 +1735,34 @@ async function preloadCurrentColorViews(){
 function warmRemainingShirtImages(){
   const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
   if(connection&&(connection.saveData||/^(slow-)?2g$/.test(connection.effectiveType||"")))return;
+  const fronts=new Set(Object.values(TSHIRT_IMAGES).map(v=>v&&v.front).filter(Boolean));
   const urls=[...new Set(Object.values(TSHIRT_IMAGES).flatMap(v=>Object.values(v||{})).filter(Boolean))];
-  const current=new Set(Object.values(TSHIRT_IMAGES[state.color]||{}));
-  const rest=urls.filter(url=>!current.has(url));
+  const rest=urls.filter(url=>!fronts.has(url));
   const run=async()=>{
-    for(let i=0;i<rest.length;i+=2)await Promise.all(rest.slice(i,i+2).map(url=>warmImage(url,"low")));
+    for(let i=0;i<rest.length;i+=3)await Promise.all(rest.slice(i,i+3).map(url=>warmImage(url,"low")));
   };
-  if("requestIdleCallback" in window)window.requestIdleCallback(()=>run().catch(()=>{}),{timeout:1500});
-  else setTimeout(()=>run().catch(()=>{}),700);
+  if("requestIdleCallback" in window)window.requestIdleCallback(()=>run().catch(()=>{}),{timeout:1000});
+  else setTimeout(()=>run().catch(()=>{}),300);
 }
 async function safeSetup(){
   try{
     setSplashProgress(10,"در حال آماده‌سازی استودیوی طراحی...");
     setup();
     setSplashProgress(25,"در حال دریافت تعرفه‌ها و تنظیمات فروشگاه...");
+    const fontTask=Promise.race([
+      document.fonts&&document.fonts.load?document.fonts.load('400 16px Vazirmatn').then(()=>true):Promise.resolve(false),
+      new Promise(resolve=>setTimeout(()=>resolve(false),3500))
+    ]);
     const configTask=loadStorefront().then(result=>{
       setSplashProgress(58,"تنظیمات و تعرفه‌های فروشگاه آماده شد؛ تصاویر در حال بارگذاری‌اند...");
       return result;
     });
-    const imageTask=Promise.allSettled([initialShirtLoad,preloadCurrentColorViews()]).then(result=>{
+    const imageTask=Promise.allSettled([initialShirtLoad,preloadCurrentColorViews(),preloadAllColorFronts()]).then(result=>{
       setSplashProgress(86,"تصاویر اولیهٔ تی‌شرت آماده شدند؛ صفحه در حال تکمیل است...");
       return result;
     });
     const completed=await Promise.race([
-      Promise.allSettled([configTask,imageTask]).then(()=>true),
+      Promise.allSettled([configTask,imageTask,fontTask]).then(()=>true),
       new Promise(resolve=>setTimeout(()=>resolve(false),12000))
     ]);
     setSplashProgress(100,completed?"فروشگاه آماده است؛ خوش آمدید!":"اتصال کمی کند است؛ فروشگاه نمایش داده می‌شود و باقی تصاویر در پس‌زمینه آماده می‌شوند.");
