@@ -141,7 +141,7 @@ async function fetchImgurlImage(sourceUrl){
    if(result.response.ok)return result;
    lastOriginStatus=result.response.status;
    try{await result.response.body?.cancel()}catch{}
-   if(lastOriginStatus===404||lastOriginStatus===410)break;
+   // Keep trying the other CDN request profiles; some hosts vary responses by Referer.
   }catch(error){
    lastOriginError=error;
    if(String(error.message||"").includes("خارج از دامنه مجاز"))throw error;
