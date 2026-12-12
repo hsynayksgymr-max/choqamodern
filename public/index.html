@@ -1249,6 +1249,10 @@ const STICKER_GALLERY = [
 const $ = id => document.getElementById(id);
 const state = {artworks:[], productId:"classic", size:"L", color:"white", fabric:"cotton", place:"front", view:"front", selected:null, quantity:1, couponCode:"", couponDiscount:0, couponSubtotal:null};
 const fmt = n => Math.round(n).toLocaleString("fa-IR") + " تومان";
+function imageDeliveryUrl(url){const v=String(url||"").trim();return v.startsWith("https://s6.uupload.ir/")?"/api/image-proxy?url="+encodeURIComponent(v):v;}
+function setSplashProgress(value,message){const p=$("splash-progress"),t=$("splash-status"),n=Math.max(0,Math.min(100,Math.round(value)));if(p){p.style.width=n+"%";p.setAttribute("aria-valuenow",String(n));}if(t&&message)t.textContent=message;}
+function hideSplash(){const el=$("splash-screen");if(!el)return;el.style.opacity="0";el.style.visibility="hidden";setTimeout(()=>el.remove(),500);}
+let initialShirtLoad=Promise.resolve(true);
 const safeText = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const shirtLayer = $("sticker-layer"), baseImg = $("tshirt-base"), showcase = $("tshirt-showcase");
 function toast(msg,type=""){const t=$("toast");t.textContent=msg;t.className="toast "+type+" show";clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove("show"),3500);}
