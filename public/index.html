@@ -1002,28 +1002,20 @@
                 margin-bottom: 15px;
                 min-height: 2.5em;
                 text-shadow: 0 0 20px rgba(212, 175, 55, 0.5);
-            "></div>
-            
-            
-            <div style="
-                font-size: 0.9rem;
-                color: rgba(255, 255, 255, 0.5);
-                opacity: 0;
-                animation: fadeIn 1s 2s forwards;
-            ">لطفاً صبر کنید...</div>
+            ">چوقامدرن؛ استودیوی چاپ اختصاصی</div><div id="splash-status" style="font-size:.9rem;color:rgba(255,255,255,.62);margin-top:8px">در حال آماده‌سازی فروشگاه...</div>
         </div>
 
         
         <div style="
             position: relative;
-            width: 200px;
-            height: 3px;
+            width: min(72vw, 260px);
+            height: 5px;
             background: rgba(255, 255, 255, 0.1);
             border-radius: 10px;
             margin-top: 30px;
             overflow: hidden;
         ">
-            <div style="
+            <div id="splash-progress" role="progressbar" aria-label="پیشرفت بارگذاری" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="
                 position: absolute;
                 top: 0;
                 left: 0;
@@ -1031,7 +1023,7 @@
                 width: 0%;
                 background: linear-gradient(90deg, #d4af37, #f4d77a, #d4af37);
                 border-radius: 10px;
-                animation: progressFill 3.5s ease-out forwards;
+                transition: width .35s ease;
                 box-shadow: 0 0 10px rgba(212, 175, 55, 0.8);
             "></div>
         </div>
