@@ -67,6 +67,17 @@ async function validImageFile(file){
  const webp=head.length>=12&&String.fromCharCode(...head.slice(0,4))==="RIFF"&&String.fromCharCode(...head.slice(8,12))==="WEBP";
  return (file.type==="image/png"&&png)||(file.type==="image/jpeg"&&jpeg)||(file.type==="image/webp"&&webp);
 }
+function sniffImageContentType(bytes){
+ const h=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
+ if(h.length>=8&&[137,80,78,71,13,10,26,10].every((b,i)=>h[i]===b))return "image/png";
+ if(h.length>=3&&h[0]===255&&h[1]===216&&h[2]===255)return "image/jpeg";
+ if(h.length>=12&&String.fromCharCode(...h.slice(0,4))==="RIFF"&&String.fromCharCode(...h.slice(8,12))==="WEBP")return "image/webp";
+ if(h.length>=12&&String.fromCharCode(...h.slice(4,8))==="ftyp"){
+  const brands=String.fromCharCode(...h.slice(8,12));
+  if(brands==="avif"||brands==="avis")return "image/avif";
+ }
+ return "";
+}
 function isAllowedUuploadTarget(url){
  return url instanceof URL&&url.protocol==="https:"&&!url.username&&!url.password&&(!url.port||url.port==="443")&&(url.hostname==="uupload.ir"||/^[a-z0-9-]+\.uupload\.ir$/i.test(url.hostname));
 }
@@ -203,11 +214,16 @@ async function publicApi(path,req,env){
    return fail(error.message.includes("مجاز")?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
   }
   if(!response.ok){try{await response.body?.cancel()}catch{}return fail("هاست تصویر فایل را در دسترس قرار نداد",502)}
-  const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase(),length=Number(response.headers.get("content-length")||0);
-  if(!/^image\/(png|jpeg|webp|avif)$/.test(type)){try{await response.body?.cancel()}catch{}return fail("پاسخ هاست، فایل تصویر معتبر نیست",415)}
+  const length=Number(response.headers.get("content-length")||0);
   if(length>MAX_IMAGE_BYTES){try{await response.body?.cancel()}catch{}return fail("حجم تصویر بیش از ۱۲ مگابایت است",413)}
   let blob;try{blob=await readLimitedBlob(response,MAX_IMAGE_BYTES)}catch{return fail("حجم تصویر بیش از ۱۲ مگابایت است",413)}
-  return new Response(blob,{headers:{"content-type":blob.type||type,"content-length":String(blob.size),"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})
+  // Some hosts return application/octet-stream or a wrong MIME header for a valid image.
+  // Trust the file signature, not the remote Content-Type, before serving it to the canvas.
+  const head=new Uint8Array(await blob.slice(0,32).arrayBuffer());
+  const detectedType=sniffImageContentType(head);
+  if(!detectedType){return fail("پاسخ هاست فایل تصویر PNG/JPEG/WebP/AVIF معتبر نیست",415)}
+  const normalizedBlob=new Blob([blob],{type:detectedType});
+  return new Response(normalizedBlob,{headers:{"content-type":detectedType,"content-length":String(normalizedBlob.size),"access-control-allow-origin":"*","cache-control":"public,max-age=86400","x-content-type-options":"nosniff"}})
  }
  if(path==="orders"&&req.method==="POST"){
   if(!sameOriginWriteRequest(req))return fail("درخواست ثبت سفارش از مبدأ نامعتبر رد شد.",403);
