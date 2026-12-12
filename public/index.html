@@ -1355,13 +1355,14 @@ function calc(){
     const baseArea=Math.max(.000001,Number(a.baseArea)||area||1);
     return sum+Math.max(MIN_STICKER_PRICE,Math.round(standardPrintCost*(area/baseArea)));
   },0);
-  const includedPrint=state.artworks.length?standardPrintCost:0;
+  // Every placed sticker is charged separately; the product base price never silently includes the first sticker.
+  const includedPrint=0;
   const shipping=Math.max(0,Number(CONFIG.pricing.shipping)||0);
-  // تخفیف عمومی فقط از بخش غیرچاپی کم می‌شود؛ هزینه چاپ هر طرح دست‌نخورده می‌ماند.
-  const discountableBeforeDiscount=Math.max(0,base-includedPrint+size+color+fabric+place+shipping);
+  // General/coupon discounts apply only to product and position fees, never to sticker printing.
+  const discountableBeforeDiscount=Math.max(0,base+size+color+fabric+place+shipping);
   const discount=Math.min(requestedDiscount,discountableBeforeDiscount);
   const discountableUnit=Math.max(0,discountableBeforeDiscount-discount);
-  const extra=printCost-includedPrint;
+  const extra=printCost;
   const unit=discountableUnit+printCost;
   const discountableTotal=discountableUnit*q;
   return {base,discount,size,color,fabric,place,extra,printCost,includedPrint,shipping,unit,quantity:q,total:unit*q,discountableTotal};
@@ -1369,7 +1370,7 @@ function calc(){
 function invoice(){
   const p=calc();
   if(state.couponCode&&state.couponSubtotal!==p.total){state.couponCode="";state.couponDiscount=0;state.couponSubtotal=null;if($("coupon-code"))$("coupon-code").value="";if($("coupon-feedback"))$("coupon-feedback").hidden=true;if($("clear-coupon"))$("clear-coupon").hidden=true;}
-  $("inv-base").textContent=fmt(Math.max(0,p.base-p.includedPrint)*p.quantity);
+  $("inv-base").textContent=fmt(p.base*p.quantity);
   $("inv-discount").textContent="− "+fmt(p.discount*p.quantity);
   const sizeRow=$("inv-size-row");
   sizeRow.style.display=p.size?"flex":"none";
@@ -1553,21 +1554,56 @@ function handleFiles(fileList){
 }
 
 function resetDesign(){state.artworks=[];$("previews").innerHTML="";shirtLayer.innerHTML="";state.selected=null;updateUploadUI();invoice();toast("محیط طراحی بازنشانی شد");}
-function loadImageForCanvas(url){
-  return new Promise((resolve,reject)=>{
-    const img=new Image();
-    const proxy=imageDeliveryUrl(url);
-    if(/^https?:\/\//i.test(proxy))img.crossOrigin="anonymous";
-    img.onload=()=>resolve(img);
-    img.onerror=()=>reject(new Error("بارگذاری تصویر برای ساخت پیش‌نمایش سفارش ناموفق بود. لینک تصویر را بررسی کنید."));
-    img.src=proxy;
-  });
+async function loadImageForCanvas(url,label="تصویر"){
+  const source=String(url||"").trim();
+  const requestUrl=imageDeliveryUrl(source);
+  if(!requestUrl)throw new Error("آدرس "+label+" خالی است.");
+  let response;
+  try{
+    response=await fetch(requestUrl,{cache:"force-cache"});
+  }catch(error){
+    throw new Error("دریافت "+label+" از مسیر تصاویر ناموفق بود. اتصال یا دسترسی میزبان تصویر را بررسی کنید. "+String(error?.message||""));
+  }
+  if(!response.ok){
+    let detail="";
+    try{detail=(await response.clone().text()).replace(/\\s+/g," ").slice(0,180);}catch(_){}
+    throw new Error("بارگذاری "+label+" ناموفق بود (HTTP "+response.status+"). "+(detail||"میزبان تصویر فایل را ارائه نکرد."));
+  }
+  const type=String(response.headers.get("content-type")||"").split(";")[0].toLowerCase();
+  if(!type.startsWith("image/")){
+    let detail="";
+    try{detail=(await response.clone().text()).replace(/\\s+/g," ").slice(0,140);}catch(_){}
+    throw new Error("پاسخ "+label+" تصویر معتبر نیست؛ نوع پاسخ: "+(type||"نامشخص")+". "+detail);
+  }
+  const blob=await response.blob();
+  if(!blob.size)throw new Error("فایل "+label+" خالی است.");
+  const objectUrl=URL.createObjectURL(blob),img=new Image();
+  img.decoding="async";
+  img.__choqaObjectUrl=objectUrl;
+  try{
+    await new Promise((resolve,reject)=>{
+      img.onload=resolve;
+      img.onerror=()=>reject(new Error("مرورگر نتوانست فایل تصویر را رمزگشایی کند."));
+      img.src=objectUrl;
+    });
+    return img;
+  }catch(error){
+    URL.revokeObjectURL(objectUrl);
+    throw new Error("خواندن "+label+" ناموفق بود: "+String(error?.message||"فرمت نامعتبر"));
+  }
+}
+function releaseCanvasImage(image){
+  if(image?.__choqaObjectUrl){
+    URL.revokeObjectURL(image.__choqaObjectUrl);
+    delete image.__choqaObjectUrl;
+  }
 }
 async function makeComposite(view=state.view){
   const shirtVariant=TSHIRT_IMAGES[state.color]||{};
   const shirtUrl=String(shirtVariant[view]||shirtVariant.front||"").trim();
   if(!shirtUrl)throw new Error("برای این رنگ هنوز تصویر نمای جلو ثبت نشده است.");
-  const shirt=await loadImageForCanvas(shirtUrl);
+  const viewLabels={front:"جلوی تی‌شرت",back:"پشت تی‌شرت",side:"آستین راست",left:"آستین چپ"};
+  const shirt=await loadImageForCanvas(shirtUrl,viewLabels[view]||"تی‌شرت");
   const canvas=document.createElement("canvas");
   const sourceWidth=shirt.naturalWidth||shirt.width;
   const sourceHeight=shirt.naturalHeight||shirt.height;
@@ -1583,13 +1619,16 @@ async function makeComposite(view=state.view){
   }else{
     ctx.drawImage(shirt,0,0,canvas.width,canvas.height);
   }
+  releaseCanvasImage(shirt);
   const rect=shirtLayer.getBoundingClientRect(),sx=canvas.width/rect.width,sy=canvas.height/rect.height;
   const list=state.artworks.filter(a=>a.side===view);
   for(const a of list){
-    const im=await loadImageForCanvas(a.src);
+    const im=await loadImageForCanvas(a.src,"برچسب «"+(a.name||"بدون نام")+"»");
     const x=a.x*sx,y=a.y*sy,w=a.w*sx,h=a.h*sy;
-    ctx.save();ctx.translate(x+w/2,y+h/2);ctx.rotate(a.rotation*Math.PI/180);
-    ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore();
+    try{
+      ctx.save();ctx.translate(x+w/2,y+h/2);ctx.rotate(a.rotation*Math.PI/180);
+      ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore();
+    }finally{releaseCanvasImage(im);}
   }
   return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("ساخت تصویر PNG ناموفق بود")),"image/png"));
 }
