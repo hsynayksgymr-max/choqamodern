@@ -111,35 +111,56 @@ async function fetchImgurlCandidate(startUrl,referer){
  }
  throw new Error("دریافت تصویر پس از تغییرمسیرهای مجاز ناموفق بود");
 }
+async function fetchWsrvImage(sourceUrl){
+ // wsrv.nl is used only as a remote image-cache fallback for this fixed, validated Imgurl URL.
+ // It returns the image bytes to our same-origin proxy, so the order canvas does not depend on
+ // the original host granting browser CORS access.
+ const endpoint=new URL("https://wsrv.nl/");
+ endpoint.searchParams.set("url",sourceUrl.toString());
+ endpoint.searchParams.set("maxage","30d");
+ const response=await fetch(endpoint.toString(),{
+  headers:{
+   accept:"image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5",
+   "user-agent":"Mozilla/5.0 (compatible; ChoqaModernImageProxy/1.0)"
+  }
+ });
+ return {response,url:response.url||endpoint.toString()};
+}
 async function fetchImgurlImage(sourceUrl){
  let source;
  try{source=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
- // Only the user's exact public CDN upload path is accepted as the initial source.
+ // Only the exact public CDN upload path supplied by the shop owner is accepted.
  if(source.hostname!=="cdn.imgurl.ir"||!isAllowedImgurlTarget(source)||!/^\/uploads\/[A-Za-z0-9_.-]{1,200}$/.test(source.pathname))throw new Error("آدرس تصویر خارج از میزبان مجاز است");
- // Some Imgurl edges reject a Worker request unless the Referer matches their own CDN.
- // Retry with alternate Imgurl referers and its root host before reporting an upstream error.
- const candidates=[source.toString(),new URL(source.pathname,"https://imgurl.ir").toString()];
+ // Try the exact CDN host only. The same path on imgurl.ir is NOT a valid fallback
+ // and caused the misleading HTTP 404 shown during order submission.
  const referers=["https://imgurl.ir/","https://cdn.imgurl.ir/",""];
- let last=null,lastError=null;
- for(const candidate of candidates){
-  for(const referer of referers){
-   try{
-    const result=await fetchImgurlCandidate(candidate,referer);
-    if(result.response.ok)return result;
-    last=result;
-    const status=result.response.status;
-    try{await result.response.body?.cancel()}catch{}
-    // Retry 401/403/429/5xx with another permitted request profile; don't repeat permanent 404s.
-    if(status===404||status===410)break;
-   }catch(error){
-    lastError=error;
-    if(String(error.message||"").includes("خارج از دامنه مجاز"))throw error;
-   }
+ let lastOriginStatus=0,lastOriginError=null;
+ for(const referer of referers){
+  try{
+   const result=await fetchImgurlCandidate(source.toString(),referer);
+   if(result.response.ok)return result;
+   lastOriginStatus=result.response.status;
+   try{await result.response.body?.cancel()}catch{}
+   if(lastOriginStatus===404||lastOriginStatus===410)break;
+  }catch(error){
+   lastOriginError=error;
+   if(String(error.message||"").includes("خارج از دامنه مجاز"))throw error;
   }
-  if(last?.response?.ok)return last;
  }
- if(last)return last;
- throw lastError||new Error("هاست Imgurl پاسخ قابل‌استفاده‌ای نداد");
+ // Try a dedicated image cache service as a server-to-server fallback. The original URL
+ // remains strictly allowlisted above; no user-controlled arbitrary host reaches wsrv.nl.
+ try{
+  const cached=await fetchWsrvImage(source);
+  if(cached.response.ok)return cached;
+  const status=cached.response.status;
+  try{await cached.response.body?.cancel()}catch{}
+  throw new Error("wsrv.nl پاسخ HTTP "+status+" داد");
+ }catch(cacheError){
+  const originDetail=lastOriginStatus
+   ? "CDN تصویر ("+source.hostname+") پاسخ HTTP "+lastOriginStatus+" داد."
+   : "دریافت مستقیم از CDN ناموفق بود"+(lastOriginError?": "+String(lastOriginError.message||""):"")+".";
+  throw new Error(originDetail+" مسیر جایگزین wsrv.nl هم ناموفق بود: "+String(cacheError?.message||"خطای نامشخص"));
+ }
 }
 async function fetchUuploadImage(sourceUrl){
  let current;
