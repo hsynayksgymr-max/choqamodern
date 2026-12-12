@@ -1273,8 +1273,6 @@ function updateShirt(){
   const variant=TSHIRT_IMAGES[state.color]||{};
   // اگر نمای پشت/بغل هنوز لینک ندارد، عکس نمای جلو همان رنگ نمایش داده می‌شود.
   const imageUrl=String(variant[state.view]||variant.front||"").trim();
-  baseImg.onload=()=>{if(baseImg.getAttribute("src")===imageUrl)showcase.classList.add("has-shirt-image");};
-  baseImg.onerror=()=>{showcase.classList.remove("has-shirt-image");if(imageUrl)toast("بارگذاری عکس تی‌شرت ناموفق بود؛ لینک مستقیم را بررسی کن","error");};
   if(imageUrl){
     const deliveryUrl=imageDeliveryUrl(imageUrl);
     baseImg.decoding="async";baseImg.loading="eager";
@@ -1639,7 +1637,7 @@ function setup(){
   $("brand-typing").textContent="چوقامدرن";
   const splashText=$("splash-text");
   if(splashText)splashText.textContent="چوقامدرن؛ استودیوی چاپ اختصاصی";
-  initialShirtLoad=updateShirt();
+  updateShirt();
   document.querySelectorAll(".size-btn").forEach(b=>b.addEventListener("click",()=>setSize(b.dataset.size)));
   $("shirt-model").addEventListener("change",e=>{state.productId=e.target.value;invoice();});
   $("shirt-color").addEventListener("change",e=>{state.color=e.target.value;updateShirt();});
