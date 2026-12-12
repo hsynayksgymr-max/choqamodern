@@ -1560,7 +1560,7 @@ async function loadImageForCanvas(url,label="تصویر"){
   if(!requestUrl)throw new Error("آدرس "+label+" خالی است.");
   let response;
   try{
-    response=await fetch(requestUrl,{cache:"force-cache"});
+    response=await fetch(requestUrl);
   }catch(error){
     throw new Error("دریافت "+label+" از مسیر تصاویر ناموفق بود. اتصال یا دسترسی میزبان تصویر را بررسی کنید. "+String(error?.message||""));
   }
