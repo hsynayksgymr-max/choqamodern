@@ -1207,7 +1207,8 @@ input:disabled, select:disabled, textarea:disabled {
    fabricExtra: اضافه‌قیمت جنس | printExtra: تعرفه موقعیت چاپ
    extraArtwork: تعرفه پایه هر برچسب و مبنای تغییر اندازه طرح
    ========================================================= */
-const MIN_STICKER_PRICE = 100; // حداقل هزینه قطعی هر برچسب، مستقل از تعرفه و تخفیف
+const MIN_STICKER_PRICE = 100; // حداقل پیش‌فرض هر برچسب؛ مدیر می‌تواند کف را بالاتر تعیین کند
+const DEFAULT_MAX_STICKER_PRICE = 1000000000;
 const PRICE_TARIFFS = {
   base: 1797000,
   discount: 300000,
@@ -1217,6 +1218,8 @@ const PRICE_TARIFFS = {
   fabricExtra: { cotton:0 },
   printExtra: { front:0, back:0, both:250000, side:150000 },
   extraArtwork: 100000,
+  stickerMinPrice: 100,
+  stickerMaxPrice: 1000000000,
   shipping: 0
 };
 
@@ -1346,20 +1349,22 @@ function calc(){
   const fabric=Math.max(0,Number(CONFIG.pricing.fabricExtra[state.fabric])||0);
   const placementKey=derivePrintPlace();
   const place=Math.max(0,Number(CONFIG.pricing.printExtra[placementKey])||0);
-  const placeRateRaw=Number(CONFIG.pricing.printRates?.[placementKey]??1);
-  const placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
-  const configuredRate=Math.max(0,Number(CONFIG.pricing.extraArtwork)||0);
-  const standardPrintCost=Math.max(MIN_STICKER_PRICE,Math.ceil(configuredRate*placeRate));
+  // Sticker pricing has exactly three admin-controlled values: base, minimum and maximum.
+  const stickerBasePrice=Math.max(0,Math.round(Number(CONFIG.pricing.extraArtwork)||0));
+  const stickerMinPrice=Math.max(MIN_STICKER_PRICE,Math.round(Number(CONFIG.pricing.stickerMinPrice??MIN_STICKER_PRICE)||MIN_STICKER_PRICE));
+  const stickerMaxRaw=Number(CONFIG.pricing.stickerMaxPrice??DEFAULT_MAX_STICKER_PRICE);
+  const stickerMaxPrice=Math.max(stickerMinPrice,Number.isFinite(stickerMaxRaw)?Math.round(stickerMaxRaw):DEFAULT_MAX_STICKER_PRICE);
   const printCost=state.artworks.reduce((sum,a)=>{
     const area=Math.max(0,Number(a.w)||0)*Math.max(0,Number(a.h)||0);
     const rawBaseArea=Number(a.baseArea);
     const baseArea=Number.isFinite(rawBaseArea)&&rawBaseArea>0?rawBaseArea:Math.max(.000001,area);
-    const scaledPrice=Math.ceil(standardPrintCost*(area/baseArea));
-    // Hard per-sticker floor: size changes can never reduce one sticker below 100 toman.
-    return sum+Math.max(MIN_STICKER_PRICE,Number.isFinite(scaledPrice)?scaledPrice:MIN_STICKER_PRICE);
+    const scaledPrice=Math.ceil(stickerBasePrice*(area/baseArea));
+    // Clamp every sticker independently; a tiny sticker can never drop below the admin minimum.
+    const oneStickerPrice=Math.min(stickerMaxPrice,Math.max(stickerMinPrice,Number.isFinite(scaledPrice)?scaledPrice:stickerMinPrice));
+    return sum+oneStickerPrice;
   },0);
-  const guaranteedPrintFloor=state.artworks.length*MIN_STICKER_PRICE;
-  const safePrintCost=Math.max(guaranteedPrintFloor,printCost);
+  const guaranteedPrintFloor=state.artworks.length*stickerMinPrice;
+  const safePrintCost=Math.min(state.artworks.length*stickerMaxPrice,Math.max(guaranteedPrintFloor,printCost));
   // Every placed sticker is charged separately; the product base price never silently includes the first sticker.
   const includedPrint=0;
   const shipping=Math.max(0,Number(CONFIG.pricing.shipping)||0);
