@@ -1711,17 +1711,47 @@ function setup(){
   // Keep upload zone usable when clicked anywhere inside it, while avoiding double activation.
   updateUploadUI();setSize("L");invoice();
 }
-// Emergency splash failsafe: even if a setup step throws, the page becomes accessible.
-const emergencySplash=document.getElementById("splash-screen");
-if(emergencySplash)setTimeout(()=>{if(emergencySplash.isConnected){emergencySplash.style.opacity="0";emergencySplash.style.visibility="hidden";setTimeout(()=>emergencySplash.remove(),850);}},7000);
-function safeSetup(){
-  try { setup(); }
-  catch(error){
+function warmImage(url,priority){
+  return new Promise(resolve=>{
+    const img=new Image();img.decoding="async";
+    try{img.fetchPriority=priority||"low";}catch(_){}
+    img.onload=()=>resolve(true);img.onerror=()=>resolve(false);
+    img.src=imageDeliveryUrl(url);
+  });
+}
+async function preloadCurrentColorViews(){
+  const v=TSHIRT_IMAGES[state.color]||{};
+  const urls=[...new Set([v.back,v.side].filter(Boolean))];
+  await Promise.all(urls.map(url=>warmImage(url,"high")));
+}
+function warmRemainingShirtImages(){
+  const urls=[...new Set(Object.values(TSHIRT_IMAGES).flatMap(v=>Object.values(v||{})).filter(Boolean))];
+  const current=new Set(Object.values(TSHIRT_IMAGES[state.color]||{}));
+  const rest=urls.filter(url=>!current.has(url));
+  const run=async()=>{
+    for(let i=0;i<rest.length;i+=2)await Promise.all(rest.slice(i,i+2).map(url=>warmImage(url,"low")));
+  };
+  if("requestIdleCallback" in window)window.requestIdleCallback(()=>run().catch(()=>{}),{timeout:1500});
+  else setTimeout(()=>run().catch(()=>{}),700);
+}
+async function safeSetup(){
+  try{
+    setSplashProgress(10,"در حال آماده‌سازی استودیوی طراحی...");
+    setup();
+    setSplashProgress(25,"در حال دریافت تعرفه‌ها و تنظیمات فروشگاه...");
+    const configTask=loadStorefront();
+    const imageTask=Promise.allSettled([initialShirtLoad,preloadCurrentColorViews()]);
+    await Promise.race([Promise.allSettled([configTask,imageTask]),new Promise(resolve=>setTimeout(resolve,12000))]);
+    setSplashProgress(100,"فروشگاه آماده است؛ خوش آمدید!");
+    await new Promise(resolve=>setTimeout(resolve,220));
+    hideSplash();
+    warmRemainingShirtImages();
+  }catch(error){
     console.error("ChoqaModern initialization error:",error);
-    const splash=document.getElementById("splash-screen");
-    if(splash){splash.style.opacity="0";splash.style.visibility="hidden";setTimeout(()=>splash.remove(),850);}
+    setSplashProgress(100,"صفحه آماده شد؛ ممکن است بخشی از محتوا بعداً بارگذاری شود.");
+    await new Promise(resolve=>setTimeout(resolve,250));hideSplash();
     const notice=document.getElementById("toast");
-    if(notice){notice.textContent="بخشی از صفحه درست بارگذاری نشد. فایل را با مرورگر به‌روز باز کنید.";notice.className="toast error show";}
+    if(notice){notice.textContent="بخشی از صفحه درست بارگذاری نشد. اتصال اینترنت را بررسی کنید.";notice.className="toast error show";}
   }
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",safeSetup,{once:true});else safeSetup();
