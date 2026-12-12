@@ -241,9 +241,15 @@ async function publicApi(path,req,env){
    else if(target.hostname==="cdn.imgurl.ir"&&isAllowedImgurlTarget(target))({response}=await fetchImgurlImage(source));
    else throw new Error("مقصد تصویر خارج از میزبان مجاز است");
   }catch(error){
-   return fail(error.message.includes("مجاز")?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
+   const detail=String(error?.message||"خطای ناشناخته").slice(0,140);
+   return fail(error.message.includes("مجاز")?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان ناموفق بود: "+detail,502);
   }
-  if(!response.ok){const upstreamStatus=response.status;try{await response.body?.cancel()}catch{}return fail("هاست تصویر فایل را در دسترس قرار نداد (پاسخ میزبان: HTTP "+upstreamStatus+")",502)}
+  if(!response.ok){
+   const upstreamStatus=response.status;
+   const upstreamHost=(()=>{try{return new URL(response.url).hostname}catch{return "Imgurl"}})();
+   try{await response.body?.cancel()}catch{}
+   return fail("هاست تصویر فایل را در دسترس قرار نداد؛ میزبان "+upstreamHost+" پاسخ HTTP "+upstreamStatus+" داد.",502);
+  }
   const length=Number(response.headers.get("content-length")||0);
   if(length>MAX_IMAGE_BYTES){try{await response.body?.cancel()}catch{}return fail("حجم تصویر بیش از ۱۲ مگابایت است",413)}
   let blob;try{blob=await readLimitedBlob(response,MAX_IMAGE_BYTES)}catch{return fail("حجم تصویر بیش از ۱۲ مگابایت است",413)}
