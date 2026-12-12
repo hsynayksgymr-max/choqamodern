@@ -1739,8 +1739,14 @@ async function safeSetup(){
     setSplashProgress(10,"در حال آماده‌سازی استودیوی طراحی...");
     setup();
     setSplashProgress(25,"در حال دریافت تعرفه‌ها و تنظیمات فروشگاه...");
-    const configTask=loadStorefront();
-    const imageTask=Promise.allSettled([initialShirtLoad,preloadCurrentColorViews()]);
+    const configTask=loadStorefront().then(result=>{
+      setSplashProgress(58,"تنظیمات و تعرفه‌های فروشگاه آماده شد؛ تصاویر در حال بارگذاری‌اند...");
+      return result;
+    });
+    const imageTask=Promise.allSettled([initialShirtLoad,preloadCurrentColorViews()]).then(result=>{
+      setSplashProgress(86,"تصاویر اولیهٔ تی‌شرت آماده شدند؛ صفحه در حال تکمیل است...");
+      return result;
+    });
     await Promise.race([Promise.allSettled([configTask,imageTask]),new Promise(resolve=>setTimeout(resolve,12000))]);
     setSplashProgress(100,"فروشگاه آماده است؛ خوش آمدید!");
     await new Promise(resolve=>setTimeout(resolve,220));
