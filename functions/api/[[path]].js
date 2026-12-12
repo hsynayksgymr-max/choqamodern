@@ -69,6 +69,29 @@ async function validImageFile(file){
 function isAllowedUuploadTarget(url){
  return url instanceof URL&&url.protocol==="https:"&&!url.username&&!url.password&&(!url.port||url.port==="443")&&(url.hostname==="uupload.ir"||/^[a-z0-9-]+\.uupload\.ir$/i.test(url.hostname));
 }
+function isAllowedImgurlTarget(url){
+ return url instanceof URL&&url.protocol==="https:"&&url.hostname==="cdn.imgurl.ir"&&!url.username&&!url.password&&(!url.port||url.port==="443")&&/^\/uploads\/[A-Za-z0-9_.-]{1,200}$/.test(url.pathname);
+}
+async function fetchImgurlImage(sourceUrl){
+ let current;
+ try{current=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
+ if(!isAllowedImgurlTarget(current))throw new Error("آدرس تصویر خارج از میزبان مجاز است");
+ const visited=new Set();
+ for(let hop=0;hop<=5;hop++){
+  const key=current.toString();
+  if(visited.has(key))throw new Error("حلقه تغییرمسیر تصویر شناسایی شد");
+  visited.add(key);
+  const response=await fetch(key,{redirect:"manual",headers:{accept:"image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5"}});
+  if(![301,302,303,307,308].includes(response.status))return {response,url:current.toString()};
+  const location=response.headers.get("location");
+  try{await response.body?.cancel()}catch{}
+  if(!location||hop===5)throw new Error("تعداد تغییرمسیرهای تصویر معتبر نیست");
+  let next;try{next=new URL(location,current)}catch{throw new Error("مقصد تغییرمسیر تصویر معتبر نیست")}
+  if(!isAllowedImgurlTarget(next))throw new Error("مقصد تغییرمسیر تصویر خارج از دامنه مجاز است");
+  current=next;
+ }
+ throw new Error("دریافت تصویر پس از تغییرمسیرهای مجاز ناموفق بود");
+}
 async function fetchUuploadImage(sourceUrl){
  let current;
  try{current=new URL(sourceUrl)}catch{throw new Error("آدرس تصویر معتبر نیست")}
@@ -163,8 +186,13 @@ async function publicApi(path,req,env){
  }
  if(path==="image-proxy"&&req.method==="GET"){
   const source=new URL(req.url).searchParams.get("url");
-  let response;try{({response}=await fetchUuploadImage(source))}catch(error){
-   return fail(error.message==="مقصد تغییرمسیر تصویر خارج از دامنه مجاز است"?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
+  let response;try{
+   const target=new URL(source);
+   if(target.hostname==="s6.uupload.ir")({response}=await fetchUuploadImage(source));
+   else if(isAllowedImgurlTarget(target))({response}=await fetchImgurlImage(source));
+   else throw new Error("مقصد تصویر خارج از میزبان مجاز است");
+  }catch(error){
+   return fail(error.message.includes("مجاز")?"مقصد تصویر مجاز نیست":"دریافت تصویر از میزبان مجاز ناموفق بود",502);
   }
   if(!response.ok){try{await response.body?.cancel()}catch{}return fail("هاست تصویر فایل را در دسترس قرار نداد",502)}
   const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase(),length=Number(response.headers.get("content-length")||0);
@@ -191,7 +219,7 @@ async function publicApi(path,req,env){
   if(count<1||count>15||count!==Number(p.artworkCount))return fail("اطلاعات برچسب‌های سفارش معتبر نیست");
   for(const a of meta){
    const x=Number(a.x),y=Number(a.y),w=Number(a.w),h=Number(a.h),baseArea=Number(a.baseArea),rotation=Number(a.rotation||0);
-   if(!["front","back","side"].includes(a.side)||![x,y,w,h,baseArea,rotation].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||w>1||h>1||x+w>1.001||y+h>1.001||baseArea<=0||baseArea>1||Math.abs(rotation)>360||String(a.name||"").length>100)return fail("مختصات یا مشخصات یکی از برچسب‌ها معتبر نیست");
+   if(!["front","back","side","left"].includes(a.side)||![x,y,w,h,baseArea,rotation].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||w>1||h>1||x+w>1.001||y+h>1.001||baseArea<=0||baseArea>1||Math.abs(rotation)>360||String(a.name||"").length>100)return fail("مختصات یا مشخصات یکی از برچسب‌ها معتبر نیست");
    if(a.sourceUrl){try{const source=new URL(a.sourceUrl);if(source.protocol!=="https:"||source.hostname!=="s6.uupload.ir"||source.username||source.password)return fail("منبع یکی از تصاویر برچسب مجاز نیست")}catch{return fail("آدرس یکی از برچسب‌ها معتبر نیست")}}
   }
   const products=Array.isArray(t.products)?t.products:[],chosen=products.find(x=>x.id===p.productId&&x.active!==false),base=Math.max(0,Number(chosen?.price??t.base)||0),requestedBaseDiscount=Math.max(0,Number(t.discount)||0),size=Math.max(0,Number(t.sizeExtra?.[p.size])||0),color=Math.max(0,Number(t.colorExtra?.[p.color])||0),fabric=Math.max(0,Number(t.fabricExtra?.[p.fabric])||0),place=Math.max(0,Number(t.printExtra?.[p.place])||0),rate=Math.max(0,Number(t.extraArtwork)||0),placeRateRaw=Number(t.printRates?.[p.place]??1),placeRate=Number.isFinite(placeRateRaw)?Math.max(0,placeRateRaw):1;
@@ -199,10 +227,10 @@ async function publicApi(path,req,env){
   const standardPrintCost=Math.max(MIN_STICKER_PRICE,Math.round(rate*placeRate)),printCost=meta.reduce((sum,a)=>{const area=Math.max(0,Number(a.w)*Number(a.h)),baseArea=Math.max(.000001,Number(a.baseArea));return sum+Math.max(MIN_STICKER_PRICE,Math.round(standardPrintCost*(area/baseArea)))},0),includedPrint=count?standardPrintCost:0,extra=printCost-includedPrint,shipping=Math.max(0,Number(t.shipping)||0),discountableBeforeDiscount=Math.max(0,base-includedPrint+size+color+fabric+place+shipping),baseDiscount=Math.min(requestedBaseDiscount,discountableBeforeDiscount),discountableUnit=Math.max(0,discountableBeforeDiscount-baseDiscount),discountableSubtotal=discountableUnit*qty,subtotal=(discountableSubtotal+printCost*qty);
   let discount=0,coupon=null;const code=String(payload.couponCode||"").trim().toUpperCase();if(code){const cp=await env.DB.prepare("SELECT * FROM coupons WHERE code=? AND active=1").bind(code).first();if(!cp)return fail("کد تخفیف معتبر نیست");const now=new Date().toISOString();if((cp.starts_at&&now<cp.starts_at)||(cp.expires_at&&now>cp.expires_at)||subtotal<cp.min_order||(cp.max_uses!==null&&cp.used_count>=cp.max_uses))return fail("شرایط استفاده از کد تخفیف برقرار نیست");const ph=await hash(digitsOnly(c.phone)),uses=await env.DB.prepare("SELECT COUNT(*) AS n FROM coupon_uses WHERE code=? AND phone_hash=?").bind(code,ph).first();if((uses?.n||0)>=cp.per_customer_limit)return fail("سقف استفاده این کد برای این شماره تکمیل شده است");discount=cp.discount_type==="percent"?Math.floor(discountableSubtotal*cp.discount_value/100):cp.discount_value;if(cp.max_discount!==null)discount=Math.min(discount,cp.max_discount);discount=Math.min(discount,discountableSubtotal);coupon=code}
   const assets=[];for(const [key,val] of form.entries()){if(!(val instanceof File)||!val.size)continue;if(!imageTypes.has(val.type)||val.size>MAX_IMAGE_BYTES||!await validImageFile(val))return fail("هر فایل باید تصویر واقعی PNG/JPEG/WebP و حداکثر ۱۲ مگابایت باشد؛ فایل اصلی فشرده نمی‌شود.");assets.push({key,file:val})}
-  if(!["front","back","side"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی سه نمای تی‌شرت کامل نیستند");
+  if(!["front","back","side","left"].every(v=>assets.some(a=>a.key==="shirt_"+v)))return fail("تصاویر نهایی چهار نمای تی‌شرت کامل نیستند");
   for(let i=0;i<meta.length;i++){if(assets.some(a=>a.key==="sticker_"+i))continue;const f=await remoteImage(meta[i].sourceUrl,"gallery-sticker-"+i);if(!f)return fail("فایل خام برچسب شماره "+(i+1)+" قابل ذخیره نیست؛ دوباره بارگذاری کنید");assets.push({key:"sticker_"+i,file:f})}
-  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>18)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۳۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
-  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side"]},price={base,baseDiscount,includedPrint,printCost,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
+  if(assets.filter(a=>String(a.key).startsWith("sticker_")).length!==count||assets.length>19)return fail("فایل‌های خام برچسب کامل نیستند");const orderBytes=assets.reduce((sum,a)=>sum+a.file.size,0);if(orderBytes>MAX_ORDER_ASSET_BYTES)return fail("حجم مجموع فایل‌های این سفارش بیش از ۳۰ مگابایت است. فایل‌ها بدون فشرده‌سازی نگه داشته می‌شوند.");
+  const id="CM-"+Date.now().toString(36).toUpperCase()+"-"+rid(3).toUpperCase(),tracking="CHQ-"+rid(12).toUpperCase(),total=subtotal-discount,product={...p,artworkMetadata:meta,views:["front","back","side","left"]},price={base,baseDiscount,includedPrint,printCost,size,color,fabric,place,extra,shipping,subtotal,discountAmount:discount,total,quantity:qty};
   try{
    await env.DB.prepare("INSERT INTO orders(id,tracking_code,customer_name,phone,email,address,postal_code,notes,product_json,pricing_json,quantity,subtotal,discount_amount,total_price,coupon_code,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment_info')").bind(id,tracking,c.fullname,customerPhone,c.email||null,c.address,c.postalcode||null,c.notes||null,JSON.stringify(product),JSON.stringify(price),qty,subtotal,discount,total,coupon).run();
    for(const asset of assets)await saveAssetChunks(env.DB,id,{type:String(asset.key).startsWith("sticker_")?"sticker":"shirt_final_view",key:asset.key,file:asset.file});
