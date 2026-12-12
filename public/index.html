@@ -35,7 +35,7 @@
             padding: 0;
             box-sizing: border-box;
             -webkit-tap-highlight-color: transparent;
-            font-family: 'Vazirmatn', sans-serif;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Tahoma, Arial, sans-serif;
         }
 
         body {
@@ -777,7 +777,7 @@
                 <div class="video-frame">
                     
                     <video id="intro-video-player" title="ویدیوی معرفی فروشگاه چوقامدرن"
-                           autoplay muted loop playsinline controls preload="metadata">
+                           muted loop playsinline controls preload="none">
                         <source src="https://yourimageshare.com/ib/PZVkAeyO7I.mp4" type="video/mp4">
                         مرورگر شما از پخش ویدیو پشتیبانی نمی‌کند.
                     </video>
@@ -957,7 +957,7 @@
 
 
 
-    <div id="splash-screen" style="
+    <div id="splash-screen" role="status" aria-live="polite" aria-label="در حال بارگذاری فروشگاه" style="
         position: fixed;
         inset: 0;
         z-index: 99999;
