@@ -1820,9 +1820,9 @@ function warmImage(url,priority){
   if(warmedImages.has(original))return warmedImages.get(original).promise;
   const entry={image:null,promise:null,loaded:false,failed:false};
   entry.promise=new Promise(resolve=>{
-    let attempt=0,settled=false;
+    let attempt=0,settled=false,timeoutId=0;
     const finish=ok=>{
-      if(settled)return;settled=true;entry.loaded=ok;entry.failed=!ok;resolve(ok);
+      if(settled)return;settled=true;clearTimeout(timeoutId);entry.loaded=ok;entry.failed=!ok;resolve(ok);
     };
     const load=()=>{
       const img=new Image();entry.image=img;img.decoding="async";img.referrerPolicy="no-referrer";
@@ -1839,8 +1839,8 @@ function warmImage(url,priority){
       };
       img.src=imageDeliveryUrl(original);
     };
+    timeoutId=setTimeout(()=>finish(false),10000);
     load();
-    setTimeout(()=>finish(false),10000);
   });
   warmedImages.set(original,entry);
   return entry.promise;
