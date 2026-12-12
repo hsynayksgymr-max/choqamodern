@@ -1263,10 +1263,18 @@ function updateShirt(){
   baseImg.onload=()=>{if(baseImg.getAttribute("src")===imageUrl)showcase.classList.add("has-shirt-image");};
   baseImg.onerror=()=>{showcase.classList.remove("has-shirt-image");if(imageUrl)toast("بارگذاری عکس تی‌شرت ناموفق بود؛ لینک مستقیم را بررسی کن","error");};
   if(imageUrl){
-    baseImg.src=imageUrl;
+    const deliveryUrl=imageDeliveryUrl(imageUrl);
+    baseImg.decoding="async";baseImg.loading="eager";
+    try{baseImg.fetchPriority="high";}catch(_){}
+    initialShirtLoad=new Promise(resolve=>{
+      baseImg.onload=()=>{if(baseImg.getAttribute("src")===deliveryUrl)showcase.classList.add("has-shirt-image");resolve(true);};
+      baseImg.onerror=()=>{showcase.classList.remove("has-shirt-image");if(imageUrl)toast("بارگذاری عکس تی‌شرت ناموفق بود؛ لینک مستقیم را بررسی کن","error");resolve(false);};
+      baseImg.src=deliveryUrl;
+    });
   }else{
     baseImg.removeAttribute("src");
     showcase.classList.remove("has-shirt-image");
+    initialShirtLoad=Promise.resolve(false);
   }
   $("view-front").classList.toggle("active",state.view==="front");
   $("view-back").classList.toggle("active",state.view==="back");
@@ -1582,7 +1590,7 @@ function renderStickerGallery(){
     const button=document.createElement("button");
     button.type="button";button.className="gallery-design";
     button.dataset.stickerUrl=item.url;button.dataset.stickerName=item.name;
-    const img=document.createElement("img");img.src=item.url;img.alt=item.name;img.loading="lazy";
+    const img=document.createElement("img");img.src=imageDeliveryUrl(item.url);img.alt=item.name;img.loading="lazy";img.decoding="async";
     img.onerror=()=>{button.remove();};
     const label=document.createElement("span");label.textContent=item.name;
     button.append(img,label);box.appendChild(button);
