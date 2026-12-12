@@ -1723,6 +1723,8 @@ async function preloadCurrentColorViews(){
   await Promise.all(urls.map(url=>warmImage(url,"high")));
 }
 function warmRemainingShirtImages(){
+  const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+  if(connection&&(connection.saveData||/^(slow-)?2g$/.test(connection.effectiveType||"")))return;
   const urls=[...new Set(Object.values(TSHIRT_IMAGES).flatMap(v=>Object.values(v||{})).filter(Boolean))];
   const current=new Set(Object.values(TSHIRT_IMAGES[state.color]||{}));
   const rest=urls.filter(url=>!current.has(url));
@@ -1745,8 +1747,11 @@ async function safeSetup(){
       setSplashProgress(86,"تصاویر اولیهٔ تی‌شرت آماده شدند؛ صفحه در حال تکمیل است...");
       return result;
     });
-    await Promise.race([Promise.allSettled([configTask,imageTask]),new Promise(resolve=>setTimeout(resolve,12000))]);
-    setSplashProgress(100,"فروشگاه آماده است؛ خوش آمدید!");
+    const completed=await Promise.race([
+      Promise.allSettled([configTask,imageTask]).then(()=>true),
+      new Promise(resolve=>setTimeout(()=>resolve(false),12000))
+    ]);
+    setSplashProgress(100,completed?"فروشگاه آماده است؛ خوش آمدید!":"اتصال کمی کند است؛ فروشگاه نمایش داده می‌شود و باقی تصاویر در پس‌زمینه آماده می‌شوند.");
     await new Promise(resolve=>setTimeout(resolve,220));
     hideSplash();
     warmRemainingShirtImages();
